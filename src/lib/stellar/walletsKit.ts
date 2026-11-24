@@ -1,3 +1,4 @@
+import { Keypair } from "@stellar/stellar-sdk";
 import type { ModuleInterface, Networks } from "@creit.tech/stellar-wallets-kit/types";
 import { STELLAR_TESTNET_CONFIG, validateStellarAddress } from "./config";
 
@@ -22,6 +23,7 @@ export interface StellarWalletCapability {
   getNetwork: boolean;
   txSignFuture: boolean;
   requiresWalletConnectConfig?: boolean;
+  requiresVerifiedSignerAddress?: boolean;
   unsupportedReason?: string;
 }
 
@@ -74,12 +76,14 @@ export const STELLAR_WALLET_CATALOG: readonly StellarWalletCapability[] = [
   {
     id: "lobstr",
     name: "LOBSTR",
-    shortNote: "Extension wallet; SEP-53 signs with the currently active LOBSTR account.",
+    shortNote:
+      "Extension wallet; SEP-53 signs with the active LOBSTR account and requires explicit signer-address verification.",
     connect: true,
     getAddress: true,
     sep53SignMessage: true,
     getNetwork: false,
     txSignFuture: true,
+    requiresVerifiedSignerAddress: true,
   },
   {
     id: "hana",
@@ -411,6 +415,29 @@ export async function connectStellarWalletProvider(
   }
 }
 
+function decodeBase64Ed25519Signature(rawSignature: string): Uint8Array | null {
+  const trimmed = rawSignature.trim();
+  if (!trimmed || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) || trimmed.length % 4 !== 0) {
+    return null;
+  }
+  try {
+    const binary =
+      typeof atob === "function"
+        ? atob(trimmed)
+        : Buffer.from(trimmed, "base64").toString("binary");
+    if (binary.length !== 64) {
+      return null;
+    }
+    const bytes = new Uint8Array(64);
+    for (let i = 0; i < 64; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 export async function signSep53MessageWithProvider(
   providerId: StellarWalletProviderId,
   params: { address: string; message: string; networkPassphrase?: string },
@@ -427,6 +454,9 @@ export async function signSep53MessageWithProvider(
         `${capability.name} does not support SEP-53 message signing required for verified ownership linking.`
     );
   }
+  if (!validateStellarAddress(params.address)) {
+    throw new Error("A valid Stellar public key is required before signing.");
+  }
 
   const activeAdapter = getAdapter(adapter);
   try {
@@ -440,15 +470,49 @@ export async function signSep53MessageWithProvider(
       throw new Error(`${capability.name} did not return a valid SEP-53 signature.`);
     }
 
-    if (res.signerAddress && res.signerAddress !== params.address) {
-      throw new Error(
-        `${capability.name} signed the ownership challenge using a different Stellar account (${res.signerAddress.slice(0, 6)}...) than selected.`
+    const returnedSigner =
+      typeof res.signerAddress === "string" && res.signerAddress.trim().length > 0
+        ? res.signerAddress.trim()
+        : undefined;
+
+    if (capability.requiresVerifiedSignerAddress) {
+      if (!returnedSigner || !validateStellarAddress(returnedSigner)) {
+        throw new WalletCapabilityError(
+          "WALLET_SIGNER_UNVERIFIED",
+          `${capability.name} did not report signerAddress to confirm which account signed. Switch to ${params.address.slice(0, 6)}...${params.address.slice(-4)} in ${capability.name} and try again.`
+        );
+      }
+    }
+
+    if (returnedSigner && returnedSigner !== params.address) {
+      throw new WalletCapabilityError(
+        "WALLET_SIGNER_MISMATCH",
+        `${capability.name} signed the ownership challenge using a different Stellar account (${returnedSigner.slice(0, 6)}...) than selected. Switch to the selected account in ${capability.name} and try again.`
+      );
+    }
+
+    const sigBytes = decodeBase64Ed25519Signature(res.signature);
+    if (!sigBytes) {
+      throw new WalletCapabilityError(
+        "INVALID_WALLET_SIGNATURE",
+        `${capability.name} returned a malformed SEP-53 signature.`
+      );
+    }
+
+    const verified = Keypair.fromPublicKey(params.address).verifyMessage(
+      params.message,
+      sigBytes as unknown as Buffer
+    );
+    if (!verified) {
+      throw new WalletCapabilityError(
+        "WALLET_SIGNER_MISMATCH",
+        `${capability.name} returned a SEP-53 signature that does not verify against ${params.address.slice(0, 6)}...${params.address.slice(-4)}. Ensure the matching account is active in ${capability.name}.`
       );
     }
 
     return {
       signature: res.signature,
-      signerAddress: res.signerAddress,
+      signerAddress: returnedSigner,
     };
   } catch (err) {
     throw normalizeWalletError(capability.name, err);

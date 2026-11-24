@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -7,6 +8,9 @@ import dotenv from "dotenv";
 import { createApiModule, errorHandler } from "./backend/src/index.js";
 
 dotenv.config();
+if (!process.env.TRUSTFLOW_NODE_SERVER) {
+  process.env.TRUSTFLOW_NODE_SERVER = "1";
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -68,7 +72,9 @@ async function startServer() {
       }
     });
   } else {
-    const distPath = path.resolve(__dirname, "dist");
+    const clientDist = path.resolve(__dirname, "dist", "client");
+    const legacyDist = path.resolve(__dirname, "dist");
+    const distPath = fs.existsSync(path.join(clientDist, "index.html")) ? clientDist : legacyDist;
     app.use(express.static(distPath));
     app.get("*", (_req, res) => {
       res.sendFile(path.resolve(distPath, "index.html"));

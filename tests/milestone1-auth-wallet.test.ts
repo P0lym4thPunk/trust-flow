@@ -12,7 +12,6 @@ import {
   FileAuthRepository,
   normalizeUserWallets,
 } from "../backend/src/repositories/auth.repository";
-import type { OtpDeliveryProvider } from "../backend/src/services/auth.service";
 import type { WalletChallengeRecord } from "../backend/src/types/backend.types";
 import {
   TrustFlowAuthController,
@@ -76,8 +75,6 @@ async function startMilestoneServer(options: {
   privyAppId?: string;
   privyAppSecret?: string;
   privyVerificationKey?: string | null;
-  otpDelivery?: OtpDeliveryProvider;
-  googleClientId?: string | null;
   fetchFn?: typeof fetch;
 }) {
   const cfg = getRuntimeConfig({
@@ -89,11 +86,9 @@ async function startMilestoneServer(options: {
   cfg.auth.privyAppId = options.privyAppId ?? "cm_app_milestone1_test";
   cfg.auth.privyAppSecret = options.privyAppSecret ?? "privy-secret-milestone1";
   cfg.auth.privyVerificationKey = options.privyVerificationKey ?? null;
-  cfg.auth.googleClientId = options.googleClientId ?? null;
 
   const backend = createBackendApp({
     config: cfg,
-    otpDelivery: options.otpDelivery,
     fetchFn: options.fetchFn,
   });
 
@@ -135,8 +130,8 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  describe("Step 1: Privy-Only Production Cutover & Cross-Provider Identity Safety", () => {
-    it("Production disables legacy OTP/Google routes (410), disables sandbox, and hides legacy capabilities", async () => {
+  describe("Step 1: Privy-Only Production Cutover & Legacy Route Retirement", () => {
+    it("Retired legacy OTP/Google routes are unmounted (404), sandbox disabled in prod, and capabilities reflect Privy-only config", async () => {
       const srv = await startMilestoneServer({
         tempDir,
         isProd: true,
@@ -148,35 +143,31 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
       const capRes = await fetch(`${srv.baseUrl}/api/auth/capabilities`);
       assert.strictEqual(capRes.status, 200);
       const caps = (await capRes.json()) as any;
-      assert.strictEqual(caps.legacyAuthDisabled, true);
-      assert.strictEqual(caps.emailOtpConfigured, false);
-      assert.strictEqual(caps.googleConfigured, false);
-      assert.strictEqual(caps.devSandboxEnabled, false);
-      assert.strictEqual(caps.privyConfigured, true);
+      assert.deepStrictEqual(caps, {
+        privyConfigured: true,
+        devSandboxEnabled: false,
+      });
 
       const otpStart = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: "prod@example.com" }),
       });
-      assert.strictEqual(otpStart.status, 410);
-      assert.strictEqual(((await otpStart.json()) as any).code, "LEGACY_AUTH_DISABLED");
+      assert.strictEqual(otpStart.status, 404);
 
       const otpVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: "prod@example.com", code: "123456" }),
       });
-      assert.strictEqual(otpVerify.status, 410);
-      assert.strictEqual(((await otpVerify.json()) as any).code, "LEGACY_AUTH_DISABLED");
+      assert.strictEqual(otpVerify.status, 404);
 
       const googleRes = await fetch(`${srv.baseUrl}/api/auth/google`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken: "fake-token" }),
       });
-      assert.strictEqual(googleRes.status, 410);
-      assert.strictEqual(((await googleRes.json()) as any).code, "LEGACY_AUTH_DISABLED");
+      assert.strictEqual(googleRes.status, 404);
 
       const sandboxRes = await fetch(`${srv.baseUrl}/api/auth/sandbox`, {
         method: "POST",
@@ -238,76 +229,10 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
       });
 
       await controller.initSession();
-      assert.strictEqual(controller.getState().capabilities.legacyAuthDisabled, true);
+      assert.strictEqual(controller.getState().capabilities.devSandboxEnabled, false);
       await assert.rejects(() => controller.sendOtpCode("a@b.com"), /Privy authentication is required/i);
       await assert.rejects(() => controller.verifyOtpCode("a@b.com", "123456"), /Privy authentication is required/i);
-      await assert.rejects(() => controller.loginWithGoogle("token"), /Privy authentication is required/i);
-    });
-
-    it("Dev OTP cannot silently merge into an existing Privy user sharing the same email (409 CROSS_PROVIDER_EMAIL_CONFLICT)", async () => {
-      const embeddedAddr = Keypair.random().publicKey();
-      const privySub = "did:privy:existing-email-owner";
-      const sentCodes: string[] = [];
-
-      const srv = await startMilestoneServer({
-        tempDir,
-        isProd: false,
-        privyVerificationKey: ecPublicKeyPem,
-        otpDelivery: {
-          isConfigured: () => true,
-          async sendOtp(_email, code) {
-            sentCodes.push(code);
-          },
-        },
-        fetchFn: (async (url: string) => {
-          if (url === `https://api.privy.io/v1/users/${privySub}`) {
-            return new Response(
-              JSON.stringify({
-                id: privySub,
-                linked_accounts: [
-                  { type: "email", address: "owner@example.com", verified_at: 1760000000 },
-                  makePrivyApiWallet(embeddedAddr, { id: "pw-1" }),
-                ],
-              }),
-              { status: 200, headers: { "Content-Type": "application/json" } }
-            );
-          }
-          return new Response("{}", { status: 404 });
-        }) as typeof fetch,
-      });
-      activeClosers.push(srv.close);
-
-      // 1. Create Privy account with verified owner@example.com
-      const jwt = signEs256Jwt(
-        { iss: "privy.io", sub: privySub, aud: srv.cfg.auth.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-        ecPrivateKeyPem
-      );
-      const syncRes = await fetch(`${srv.baseUrl}/api/auth/privy-sync`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: jwt }),
-      });
-      assert.strictEqual(syncRes.status, 200);
-      const originalPrivyUser = ((await syncRes.json()) as any).user;
-
-      // 2. Attempt legacy Email OTP verify with the same email -> 409 conflict & Privy user stays untouched
-      await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "owner@example.com" }),
-      });
-      const otpVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "owner@example.com", code: sentCodes[0] }),
-      });
-      assert.strictEqual(otpVerify.status, 409);
-      assert.strictEqual(((await otpVerify.json()) as any).code, "CROSS_PROVIDER_EMAIL_CONFLICT");
-
-      const persisted = readJsonFile(path.join(tempDir, "users.json"));
-      assert.strictEqual(Object.keys(persisted).length, 1);
-      assert.strictEqual(persisted[originalPrivyUser.id].provider, "privy");
-      assert.strictEqual(persisted[originalPrivyUser.id].stellarAddress, embeddedAddr);
+      await assert.rejects(() => controller.loginWithGoogle(), /Privy authentication is required/i);
     });
   });
 
@@ -645,46 +570,6 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
       });
       assert.strictEqual(res.status, 409);
       assert.strictEqual(((await res.json()) as any).code, "MULTIPLE_EMBEDDED_STELLAR_WALLETS");
-    });
-
-    it("disableAutoProvision in non-prod skips provisioning and rejects 0-wallet user with 403 NO_EMBEDDED_STELLAR_WALLET", async () => {
-      const privySub = "did:privy:test-mode-no-provision";
-      let postCalls = 0;
-
-      const srv = await startMilestoneServer({
-        tempDir,
-        isProd: false,
-        privyVerificationKey: ecPublicKeyPem,
-        fetchFn: (async (url: string, init?: RequestInit) => {
-          if (url === `https://api.privy.io/v1/users/${privySub}`) {
-            return new Response(
-              JSON.stringify({
-                id: privySub,
-                linked_accounts: [{ type: "email", address: "test@example.com", verified_at: 1760000000 }],
-              }),
-              { status: 200, headers: { "Content-Type": "application/json" } }
-            );
-          }
-          if (url === "https://api.privy.io/v1/wallets" && init?.method === "POST") {
-            postCalls += 1;
-          }
-          return new Response("{}", { status: 404 });
-        }) as typeof fetch,
-      });
-      activeClosers.push(srv.close);
-
-      const jwt = signEs256Jwt(
-        { iss: "privy.io", sub: privySub, aud: srv.cfg.auth.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-        ecPrivateKeyPem
-      );
-      const res = await fetch(`${srv.baseUrl}/api/auth/privy-sync`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: jwt, disableAutoProvision: true }),
-      });
-      assert.strictEqual(res.status, 403);
-      assert.strictEqual(((await res.json()) as any).code, "NO_EMBEDDED_STELLAR_WALLET");
-      assert.strictEqual(postCalls, 0);
     });
   });
 
@@ -1189,8 +1074,6 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
           return new Response(
             JSON.stringify({
               capabilities: {
-                emailOtpConfigured: false,
-                googleConfigured: false,
                 privyConfigured: true,
                 devSandboxEnabled: false,
               },
@@ -1326,7 +1209,7 @@ describe("TrustFlow Milestone 1: Comprehensive Authentication, Provisioning, Mul
         const url = String(input);
         if (url.endsWith("/api/auth/me")) {
           return new Response(
-            JSON.stringify({ capabilities: { emailOtpConfigured: false, googleConfigured: false, privyConfigured: true, devSandboxEnabled: false }, user: null, wallet: null }),
+            JSON.stringify({ capabilities: { privyConfigured: true, devSandboxEnabled: false }, user: null, wallet: null }),
             { status: 200 }
           );
         }

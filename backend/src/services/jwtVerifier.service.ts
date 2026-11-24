@@ -37,21 +37,56 @@ function base64UrlDecode(segment: string): Buffer {
   return Buffer.from(normalized + "=".repeat(padLen), "base64");
 }
 
-function getHashAndDsa(alg: string): { digest: string; isEcdsa: boolean } {
+function getWebCryptoAlg(alg: string): {
+  importParams: RsaHashedImportParams | EcKeyImportParams;
+  verifyParams: AlgorithmIdentifier | EcdsaParams;
+} {
   switch (alg) {
     case "RS256":
-      return { digest: "sha256", isEcdsa: false };
+      return {
+        importParams: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        verifyParams: "RSASSA-PKCS1-v1_5",
+      };
     case "RS384":
-      return { digest: "sha384", isEcdsa: false };
+      return {
+        importParams: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-384" },
+        verifyParams: "RSASSA-PKCS1-v1_5",
+      };
     case "RS512":
-      return { digest: "sha512", isEcdsa: false };
+      return {
+        importParams: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" },
+        verifyParams: "RSASSA-PKCS1-v1_5",
+      };
     case "ES256":
-      return { digest: "sha256", isEcdsa: true };
+      return {
+        importParams: { name: "ECDSA", namedCurve: "P-256" },
+        verifyParams: { name: "ECDSA", hash: "SHA-256" },
+      };
     case "ES384":
-      return { digest: "sha384", isEcdsa: true };
+      return {
+        importParams: { name: "ECDSA", namedCurve: "P-384" },
+        verifyParams: { name: "ECDSA", hash: "SHA-384" },
+      };
     default:
       throw new AppError(401, "UNSUPPORTED_JWT_ALG", `Unsupported JWT signing algorithm: ${alg}`);
   }
+}
+
+function pemToSpkiDer(pem: string): Uint8Array {
+  if (/-----BEGIN PUBLIC KEY-----/i.test(pem)) {
+    const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+    const raw = Buffer.from(b64, "base64");
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  const exported = crypto.createPublicKey(pem).export({ type: "spki", format: "der" });
+  const buf = Buffer.isBuffer(exported) ? exported : Buffer.from(exported);
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
 }
 
 export class JwtVerifierService {
@@ -122,20 +157,28 @@ export class JwtVerifierService {
       throw new AppError(401, "INVALID_TOKEN", "JWT header missing algorithm.");
     }
 
-    const { digest, isEcdsa } = getHashAndDsa(header.alg);
-    const signingInput = Buffer.from(`${encodedHeader}.${encodedPayload}`, "utf-8");
-    const signature = base64UrlDecode(encodedSig);
+    const { importParams, verifyParams } = getWebCryptoAlg(header.alg);
+    const signingInput = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
+    const signatureBytes = base64UrlDecode(encodedSig);
+    const subtle = globalThis.crypto.subtle;
 
     let verified = false;
 
     if (options.verificationKeyPem) {
       try {
-        const publicKey = crypto.createPublicKey(options.verificationKeyPem);
-        verified = crypto.verify(
-          digest,
-          signingInput,
-          isEcdsa ? { key: publicKey, dsaEncoding: "ieee-p1363" } : publicKey,
-          signature
+        const spkiDer = pemToSpkiDer(options.verificationKeyPem);
+        const publicKey = await subtle.importKey(
+          "spki",
+          toArrayBuffer(spkiDer),
+          importParams,
+          false,
+          ["verify"]
+        );
+        verified = await subtle.verify(
+          verifyParams,
+          publicKey,
+          toArrayBuffer(signatureBytes),
+          toArrayBuffer(signingInput)
         );
       } catch {
         verified = false;
@@ -154,12 +197,18 @@ export class JwtVerifierService {
       }
 
       try {
-        const publicKey = crypto.createPublicKey({ key: candidate, format: "jwk" });
-        verified = crypto.verify(
-          digest,
-          signingInput,
-          isEcdsa ? { key: publicKey, dsaEncoding: "ieee-p1363" } : publicKey,
-          signature
+        const publicKey = await subtle.importKey(
+          "jwk",
+          candidate as JsonWebKey,
+          importParams,
+          false,
+          ["verify"]
+        );
+        verified = await subtle.verify(
+          verifyParams,
+          publicKey,
+          toArrayBuffer(signatureBytes),
+          toArrayBuffer(signingInput)
         );
       } catch {
         verified = false;
@@ -194,32 +243,6 @@ export class JwtVerifierService {
     }
 
     return claims;
-  }
-
-  public async verifyGoogleIdToken(idToken: string, clientId: string): Promise<{
-    sub: string;
-    email: string;
-    name?: string;
-  }> {
-    const claims = await this.verifyJwt(idToken, {
-      expectedIssuers: ["accounts.google.com", "https://accounts.google.com"],
-      expectedAudience: clientId,
-      jwksUrl: "https://www.googleapis.com/oauth2/v3/certs",
-    });
-
-    const emailVerified = claims.email_verified === true || claims.email_verified === "true";
-    if (!emailVerified || typeof claims.email !== "string" || !claims.email.includes("@")) {
-      throw new AppError(401, "EMAIL_NOT_VERIFIED", "Google account email is missing or unverified.");
-    }
-    if (typeof claims.sub !== "string" || !claims.sub) {
-      throw new AppError(401, "INVALID_SUBJECT", "Google ID token missing subject identifier.");
-    }
-
-    return {
-      sub: claims.sub,
-      email: claims.email.trim().toLowerCase(),
-      name: typeof claims.name === "string" ? claims.name : undefined,
-    };
   }
 
   public async verifyPrivyAccessToken(

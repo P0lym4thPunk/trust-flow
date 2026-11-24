@@ -35,18 +35,16 @@ Previously, `server.ts` contained duplicate inline stores and routes while `back
 TrustFlow strictly separates three distinct concerns:
 
 1. **User Identity (`UserRecord`)**
-   - Uniquely identified by `id` and `provider` (`"email_otp" | "google" | "privy" | "dev_sandbox"`).
-   - Authenticated by server-issued opaque **CSPRNG session tokens** (`32` random bytes, hex/base64url) stored in `AuthRepository` with expiration (`expiresAt`) and revocation (`POST /api/auth/logout`).
+   - Current accounts authenticate via Privy (`provider: "privy"`) or, strictly in non-production when `ALLOW_DEV_SANDBOX !== "false"`, development sandbox personas (`provider: "dev_sandbox"`). Historical legacy records remain isolated cleanly from active Privy subjects.
+   - Authenticated by server-issued opaque **CSPRNG session tokens** (`32` random bytes, hex) stored in `AuthRepository` with expiration (`expiresAt`) and revocation (`POST /api/auth/logout`).
    - Provider credential verification:
-     - **Email OTP**: 6-digit random OTP stored as SHA-256 hash (`email + code + server pepper`), 10-minute TTL, max 5 verification attempts per challenge, rate-limited requests per email/IP. Requires a configured mail delivery transport (returns `503 Service Unavailable` when unconfigured — never returns `demoCode` in HTTP responses).
-     - **Google OAuth**: Cryptographic RS256 verification of Google ID tokens (`idToken`) against Google JWKS (`https://www.googleapis.com/oauth2/v3/certs`), validating `iss`, `aud === GOOGLE_CLIENT_ID`, `exp`, and `email_verified === true` (returns `503` if `GOOGLE_CLIENT_ID` is unconfigured).
-     - **Privy / Pollar**: Cryptographic verification of Privy JWTs (`accessToken`) against Privy JWKS (`https://auth.privy.io/api/v1/apps/${PRIVY_APP_ID}/jwks.json`) or configured `PRIVY_VERIFICATION_KEY` (returns `503` if Privy is unconfigured). User identity `sub` comes from the verified JWT, never an unverified request body.
+     - **Privy Email OTP & Google OAuth**: Verified via `@pollar/privy-adapter` / `@privy-io/react-auth` on the frontend and cryptographic verification of Privy JWTs (`accessToken`) against Privy JWKS (`https://auth.privy.io/api/v1/apps/${PRIVY_APP_ID}/jwks.json`) or configured `PRIVY_VERIFICATION_KEY` on `POST /api/auth/privy-sync` (returns `503` if Privy is unconfigured). User identity `sub` comes strictly from the verified JWT, never an unverified request body.
      - **Development Sandbox (`ALLOW_DEV_SANDBOX`)**: Explicit test-only authentication (`POST /api/auth/sandbox`) allowed **only** when `NODE_ENV !== "production"` and `ALLOW_DEV_SANDBOX !== "false"` (default disabled in production). Issues a real CSPRNG session for one of the three isolated test personas (`Alice`, `Bob`, `Charlie`) marked `isSandbox: true`.
 
-2. **Wallet Identity (`walletAddress`, `walletCustody`)**
-   - TrustFlow **never** creates custodial Stellar keypairs on the server or discards secret keys.
-   - `walletCustody` can be `"none"`, `"privy_embedded"` (client-managed via Privy + Pollar), `"external_wallet"` (e.g., Freighter browser extension), or `"dev_sandbox"` (non-production persona only).
-   - Authenticated users without a linked wallet have `walletAddress: null` until they explicitly link a validated Stellar `G...` address (`POST /api/auth/wallet/link` with StrKey checksum validation and ownership binding).
+2. **Wallet Identity (`wallets`, `primaryWalletAddress`, `walletCustody`)**
+   - TrustFlow **never** creates custodial Stellar keypairs on the server or handles raw user secret keys.
+   - `walletCustody` can be `"privy_embedded"` (server-coordinated idempotent Privy embedded Stellar wallet), `"external_wallet"` (linked via `@creit.tech/stellar-wallets-kit` + single-use SEP-53 Ed25519 ownership challenge bound to `APP_ORIGIN`), `"dev_sandbox"` (non-production persona only), or `"none"`.
+   - Direct address-only wallet linking (`POST /api/auth/wallet/link`) is permanently disabled (`410 LEGACY_WALLET_LINK_DISABLED`).
 
 3. **Agreement Participation (`payer`, `recipient`, `approver`)**
    - Every `/api/agreements*` route requires a valid authenticated session (`401 Unauthorized` otherwise).

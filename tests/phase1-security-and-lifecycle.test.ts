@@ -11,7 +11,7 @@ import {
   type AuthRepository,
 } from "../backend/src/index";
 import { getRuntimeConfig } from "../backend/src/config/runtime.config";
-import { SANDBOX_PERSONAS, OtpDeliveryProvider } from "../backend/src/services/auth.service";
+import { SANDBOX_PERSONAS } from "../backend/src/services/auth.service";
 import { fallbackDraft, sanitizeForAi } from "../backend/src/services/ai.service";
 import { AgreementRecord } from "../backend/src/types/backend.types";
 
@@ -55,15 +55,10 @@ async function startIsolatedServer(options: {
   tempDir: string;
   allowDevSandbox?: boolean;
   isProd?: boolean;
-  googleClientId?: string | null;
   privyAppId?: string | null;
   privyAppSecret?: string | null;
   privyVerificationKey?: string | null;
   privyApiTimeoutMs?: number;
-  otpDelivery?: OtpDeliveryProvider;
-  otpTtlMs?: number;
-  otpMaxAttempts?: number;
-  otpStartRateLimitMax?: number;
   aiRateLimitMax?: number;
   aiMaxInputChars?: number;
   fetchFn?: typeof fetch;
@@ -77,24 +72,17 @@ async function startIsolatedServer(options: {
     baseCfg.isProd = options.isProd;
     baseCfg.nodeEnv = options.isProd ? "production" : "development";
   }
-  baseCfg.auth.googleClientId = options.googleClientId ?? null;
   baseCfg.auth.privyAppId = options.privyAppId ?? null;
   baseCfg.auth.privyAppSecret = options.privyAppSecret ?? null;
   baseCfg.auth.privyVerificationKey = options.privyVerificationKey ?? null;
   if (options.privyApiTimeoutMs !== undefined) {
     baseCfg.auth.privyApiTimeoutMs = options.privyApiTimeoutMs;
   }
-  if (options.otpTtlMs !== undefined) baseCfg.auth.otpTtlMs = options.otpTtlMs;
-  if (options.otpMaxAttempts !== undefined) baseCfg.auth.otpMaxAttempts = options.otpMaxAttempts;
-  if (options.otpStartRateLimitMax !== undefined) {
-    baseCfg.auth.otpStartRateLimitMax = options.otpStartRateLimitMax;
-  }
   if (options.aiRateLimitMax !== undefined) baseCfg.ai.rateLimitMax = options.aiRateLimitMax;
   if (options.aiMaxInputChars !== undefined) baseCfg.ai.maxInputChars = options.aiMaxInputChars;
 
   const backend = createBackendApp({
     config: baseCfg,
-    otpDelivery: options.otpDelivery,
     fetchFn: options.fetchFn,
   });
 
@@ -137,235 +125,8 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  describe("1. Email OTP Security (Fail-Closed, Hashed Storage, No Demo Code Leak)", () => {
-    it("returns 503 EMAIL_OTP_UNAVAILABLE when no email delivery provider is configured", async () => {
-      const srv = await startIsolatedServer({ tempDir });
-      activeClosers.push(srv.close);
-
-      const res = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "user@example.com" }),
-      });
-
-      assert.strictEqual(res.status, 503);
-      const body = (await res.json()) as any;
-      assert.strictEqual(body.code, "EMAIL_OTP_UNAVAILABLE");
-      assert.strictEqual(body.demoCode, undefined);
-    });
-
-    it("stores hashed OTP only, never leaks code in JSON, creates wallet-free user, and enforces attempts/rate limits", async () => {
-      const sentCodes: Array<{ email: string; code: string }> = [];
-      const mockProvider: OtpDeliveryProvider = {
-        isConfigured: () => true,
-        async sendOtp(email, code) {
-          sentCodes.push({ email, code });
-        },
-      };
-
-      const srv = await startIsolatedServer({
-        tempDir,
-        otpDelivery: mockProvider,
-        otpMaxAttempts: 2,
-        otpStartRateLimitMax: 3,
-      });
-      activeClosers.push(srv.close);
-
-      const startRes = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com" }),
-      });
-
-      assert.strictEqual(startRes.status, 200);
-      const startBody = (await startRes.json()) as any;
-      assert.strictEqual(startBody.demoCode, undefined);
-      assert.strictEqual(startBody.code, undefined);
-      assert.strictEqual(sentCodes.length, 1);
-
-      const issuedCode = sentCodes[0].code;
-      assert.ok(/^\d{6}$/.test(issuedCode));
-
-      // Verify raw OTP is NOT written to otps.json on disk
-      const rawOtpStore = fs.readFileSync(path.join(tempDir, "otps.json"), "utf-8");
-      assert.ok(!rawOtpStore.includes(issuedCode), "Raw OTP must never be persisted on disk");
-
-      // Wrong code attempt 1 -> 401 INVALID_OTP
-      const bad1 = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com", code: "000000" }),
-      });
-      assert.strictEqual(bad1.status, 401);
-
-      // Wrong code attempt 2 -> hits otpMaxAttempts -> 429 OTP_ATTEMPTS_EXCEEDED
-      const bad2 = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com", code: "000001" }),
-      });
-      assert.strictEqual(bad2.status, 429);
-
-      // Request fresh code -> succeeds; verify user has NO fabricated wallet
-      const start2 = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com" }),
-      });
-      assert.strictEqual(start2.status, 200);
-      const validCode = sentCodes[1].code;
-
-      const verifyRes = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com", code: validCode }),
-      });
-      assert.strictEqual(verifyRes.status, 200);
-      const verified = (await verifyRes.json()) as any;
-      assert.ok(String(verified.token).startsWith("tf-sess-"));
-      assert.strictEqual(verified.user.stellarAddress, null);
-      assert.strictEqual(verified.user.walletCustody, "none");
-      assert.strictEqual(verified.wallet.address, null);
-
-      // Rate limit check (otpStartRateLimitMax = 3, already sent 2)
-      const start3 = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com" }),
-      });
-      assert.strictEqual(start3.status, 200);
-
-      const start4 = await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "Alice.Freelancer@example.com" }),
-      });
-      assert.strictEqual(start4.status, 429);
-    });
-
-    it("rejects expired OTP codes cleanly", async () => {
-      const sentCodes: Array<{ email: string; code: string }> = [];
-      const srv = await startIsolatedServer({
-        tempDir,
-        otpTtlMs: 25,
-        otpDelivery: {
-          isConfigured: () => true,
-          async sendOtp(email, code) {
-            sentCodes.push({ email, code });
-          },
-        },
-      });
-      activeClosers.push(srv.close);
-
-      await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "exp@example.com" }),
-      });
-      await new Promise((r) => setTimeout(r, 40));
-
-      const verifyRes = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "exp@example.com", code: sentCodes[0].code }),
-      });
-      assert.strictEqual(verifyRes.status, 401);
-      const body = (await verifyRes.json()) as any;
-      assert.strictEqual(body.code, "OTP_EXPIRED");
-    });
-  });
-
-  describe("2. Cryptographic Google ID Token & Privy JWT Verification", () => {
-    it("fails closed when Google auth is unconfigured and rejects forged/unverified Google tokens", async () => {
-      const unconfigured = await startIsolatedServer({ tempDir, googleClientId: null });
-      activeClosers.push(unconfigured.close);
-
-      const resUnconf = await fetch(`${unconfigured.baseUrl}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "spoof@example.com" }),
-      });
-      assert.strictEqual(resUnconf.status, 503);
-
-      // Now configure Google Client ID + RS256 mock JWKS
-      const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
-        modulusLength: 2048,
-      });
-      const publicJwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
-      const privPem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
-      const clientId = "test-google-client-id.apps.googleusercontent.com";
-
-      const srv = await startIsolatedServer({
-        tempDir: fs.mkdtempSync(path.join(os.tmpdir(), "trustflow-google-")),
-        googleClientId: clientId,
-        fetchFn: (async (url: string) => {
-          if (url === "https://www.googleapis.com/oauth2/v3/certs") {
-            return new Response(
-              JSON.stringify({
-                keys: [{ ...publicJwk, kid: "test-rsa-key-1", alg: "RS256", use: "sig" }],
-              }),
-              { status: 200, headers: { "Content-Type": "application/json" } }
-            );
-          }
-          return new Response("{}", { status: 404 });
-        }) as typeof fetch,
-      });
-      activeClosers.push(srv.close);
-
-      // Raw email spoof without idToken rejected
-      const spoofRes = await fetch(`${srv.baseUrl}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "spoof@example.com" }),
-      });
-      assert.strictEqual(spoofRes.status, 400);
-
-      // Wrong audience rejected
-      const now = Math.floor(Date.now() / 1000);
-      const wrongAudJwt = signRsaJwt(
-        {
-          iss: "https://accounts.google.com",
-          aud: "wrong-client-id",
-          sub: "google-sub-123",
-          email: "alice@gmail.com",
-          email_verified: true,
-          exp: now + 300,
-        },
-        privPem
-      );
-      const wrongAudRes = await fetch(`${srv.baseUrl}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken: wrongAudJwt }),
-      });
-      assert.strictEqual(wrongAudRes.status, 401);
-
-      // Valid Google ID token succeeds & creates user with null wallet
-      const validJwt = signRsaJwt(
-        {
-          iss: "https://accounts.google.com",
-          aud: clientId,
-          sub: "google-sub-123",
-          email: "alice@gmail.com",
-          email_verified: true,
-          name: "Alice Google",
-          exp: now + 300,
-        },
-        privPem
-      );
-      const okRes = await fetch(`${srv.baseUrl}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken: validJwt }),
-      });
-      assert.strictEqual(okRes.status, 200);
-      const okBody = (await okRes.json()) as any;
-      assert.strictEqual(okBody.user.email, "alice@gmail.com");
-      assert.strictEqual(okBody.user.stellarAddress, null);
-      assert.strictEqual(okBody.user.walletCustody, "none");
-    });
-
-    it("verifies Privy ES256 JWTs cryptographically and blocks wallet overwrite hijacking", async () => {
+  describe("1. Cryptographic Privy JWT Verification", () => {
+    it("verifies ES256 Privy JWTs, rejects forged tokens, and binds authoritative embedded wallets immutably", async () => {
       const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", {
         namedCurve: "P-256",
       });
@@ -1099,20 +860,14 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       activeClosers.push(srv.close);
 
       const token = issuePrivyToken(keys.appId, "did:privy:edge-cases", keys.privPem);
-      const runSync = async (stellarAddress?: string, disableAutoProvision = true) =>
+      const runSync = async (stellarAddress?: string) =>
         fetch(`${srv.baseUrl}/api/auth/privy-sync`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accessToken: token, stellarAddress, disableAutoProvision }),
+          body: JSON.stringify({ accessToken: token, stellarAddress }),
         });
 
-      // D1: No wallets at all
-      mockLinkedAccounts = [{ type: "email", address: "u@example.com", verified_at: 1731974895 }];
-      const noWalletRes = await runSync(ALICE_ADDR);
-      assert.strictEqual(noWalletRes.status, 403);
-      assert.strictEqual(((await noWalletRes.json()) as any).code, "NO_EMBEDDED_STELLAR_WALLET");
-
-      // D2: External Stellar wallet only (e.g. Freighter injected)
+      // D2: External Stellar wallet only (e.g. Freighter injected) is not accepted as an embedded wallet
       mockLinkedAccounts = [
         {
           type: "wallet",
@@ -1124,23 +879,7 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
         },
       ];
       const externalOnlyRes = await runSync(ALICE_ADDR);
-      assert.strictEqual(externalOnlyRes.status, 403);
-      assert.strictEqual(((await externalOnlyRes.json()) as any).code, "NO_EMBEDDED_STELLAR_WALLET");
-
-      // F1: Wrong chain type only (ethereum)
-      mockLinkedAccounts = [
-        {
-          type: "wallet",
-          address: "0x7Ef5363308127128969618240eDcB9F8f61e90F6",
-          chain_type: "ethereum",
-          wallet_client_type: "privy",
-          connector_type: "embedded",
-          verified_at: 1731974895,
-        },
-      ];
-      const wrongChainRes = await runSync();
-      assert.strictEqual(wrongChainRes.status, 403);
-      assert.strictEqual(((await wrongChainRes.json()) as any).code, "NO_EMBEDDED_STELLAR_WALLET");
+      assert.strictEqual(externalOnlyRes.ok, false);
 
       // E: Multiple eligible embedded Stellar wallets
       mockLinkedAccounts = [
@@ -1428,7 +1167,7 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       assert.deepStrictEqual(readJsonFile(path.join(tempDir, "sessions.json")), {});
     });
 
-    it("J. Fails closed when PRIVY_APP_SECRET or PRIVY_APP_ID is missing without breaking standalone email OTP", async () => {
+    it("J. Fails closed when PRIVY_APP_SECRET or PRIVY_APP_ID is missing", async () => {
       const keys = createPrivyKeys();
       const token = issuePrivyToken(keys.appId, "did:privy:cred-test", keys.privPem);
 
@@ -1470,20 +1209,12 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       assert.strictEqual(((await resProdNoAppId.json()) as any).code, "PRIVY_AUTH_UNAVAILABLE");
 
       // Development missing PRIVY_APP_SECRET also fails closed (never falls back to client body)
-      // AND standalone email OTP still works when Privy credentials are absent
-      const sentCodes: string[] = [];
       const devNoSecret = await startIsolatedServer({
         tempDir: fs.mkdtempSync(path.join(os.tmpdir(), "trustflow-dev-no-secret-")),
         isProd: false,
         privyAppId: keys.appId,
         privyAppSecret: null,
         privyVerificationKey: keys.pubPem,
-        otpDelivery: {
-          isConfigured: () => true,
-          async sendOtp(_email, code) {
-            sentCodes.push(code);
-          },
-        },
       });
       activeClosers.push(devNoSecret.close);
 
@@ -1494,25 +1225,10 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       });
       assert.strictEqual(resDevNoSecret.status, 503);
       assert.strictEqual(((await resDevNoSecret.json()) as any).code, "PRIVY_CREDENTIALS_MISSING");
-
-      // Standalone email OTP remains functional
-      const otpStart = await fetch(`${devNoSecret.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "standalone@example.com" }),
-      });
-      assert.strictEqual(otpStart.status, 200);
-      const otpVerify = await fetch(`${devNoSecret.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "standalone@example.com", code: sentCodes[0] }),
-      });
-      assert.strictEqual(otpVerify.status, 200);
     });
 
     it("K. Preserves existing account integrity, wallet uniqueness, immutability, and prevents cross-provider email merge", async () => {
       const keys = createPrivyKeys();
-      const sentCodes: string[] = [];
       const privyRecords: Record<string, { wallet: string; email: string | null; name: string | null }> = {
         "did:privy:existing-user": {
           wallet: ALICE_ADDR,
@@ -1531,12 +1247,6 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
         privyAppId: keys.appId,
         privyAppSecret: keys.appSecret,
         privyVerificationKey: keys.pubPem,
-        otpDelivery: {
-          isConfigured: () => true,
-          async sendOtp(_email, code) {
-            sentCodes.push(code);
-          },
-        },
         fetchFn: (async (url: string) => {
           const prefix = "https://api.privy.io/v1/users/";
           if (url.startsWith(prefix)) {
@@ -1575,18 +1285,22 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       });
       activeClosers.push(srv.close);
 
-      // 1. Create a standalone email_otp account with shared@example.com
-      await fetch(`${srv.baseUrl}/api/auth/otp/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "shared@example.com" }),
+      // 1. Seed a historical email_otp account with shared@example.com
+      const otpUser = await srv.backend.authRepo.saveUser({
+        id: "usr-historical-otp",
+        email: "shared@example.com",
+        displayName: "shared",
+        avatar: "✨",
+        provider: "email_otp",
+        authVerified: true,
+        stellarAddress: null,
+        walletCustody: "none",
+        wallets: [],
+        primaryWalletAddress: null,
+        isSandbox: false,
+        createdAt: new Date().toISOString(),
+        lastLoginAt: new Date().toISOString(),
       });
-      const otpRes = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "shared@example.com", code: sentCodes[0] }),
-      });
-      const otpUser = ((await otpRes.json()) as any).user;
 
       // 2. Privy login with same verified email creates a SEPARATE privy user (no email merge)
       const tokenExisting = issuePrivyToken(keys.appId, "did:privy:existing-user", keys.privPem);
@@ -2007,8 +1721,6 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
       const wrappedRepo: AuthRepository = {
         findUserById: (id) => realRepo.findUserById(id),
         findUserByEmail: (email) => realRepo.findUserByEmail(email),
-        findUserByProviderAndEmail: (provider, email) =>
-          realRepo.findUserByProviderAndEmail(provider, email),
         findUserByProviderSubject: (provider, subject) =>
           realRepo.findUserByProviderSubject(provider, subject),
         findUserByWalletAddress: (address) => realRepo.findUserByWalletAddress(address),
@@ -2025,9 +1737,6 @@ describe("TrustFlow Phase 1 Security, Auth, Lifecycle & AI Acceptance Suite", ()
         },
         findSession: (token) => realRepo.findSession(token),
         deleteSession: (token) => realRepo.deleteSession(token),
-        saveOtp: (email, record) => realRepo.saveOtp(email, record),
-        findOtp: (email) => realRepo.findOtp(email),
-        deleteOtp: (email) => realRepo.deleteOtp(email),
         getProvisioningRecord: (privySub) => realRepo.getProvisioningRecord(privySub),
         updateProvisioningRecord: (privySub, updater) =>
           realRepo.updateProvisioningRecord(privySub, updater),

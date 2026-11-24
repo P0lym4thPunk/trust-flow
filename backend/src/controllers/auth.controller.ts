@@ -9,37 +9,6 @@ export function createAuthController(authService: AuthService) {
       res.json(authService.getAuthCapabilities());
     },
 
-    async startOtp(req: Request, res: Response, next: NextFunction) {
-      try {
-        const { email } = req.body || {};
-        const clientKey = req.ip || "unknown";
-        const result = await authService.startEmailOtp(email, clientKey);
-        res.json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-
-    async verifyOtp(req: Request, res: Response, next: NextFunction) {
-      try {
-        const { email, code } = req.body || {};
-        const result = await authService.verifyEmailOtp(email, code);
-        res.json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-
-    async googleLogin(req: Request, res: Response, next: NextFunction) {
-      try {
-        const idToken = req.body?.idToken || req.body?.credential;
-        const result = await authService.authenticateWithGoogle(idToken);
-        res.json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-
     async privySync(req: Request, res: Response, next: NextFunction) {
       try {
         const authHeader = req.headers.authorization;
@@ -54,11 +23,9 @@ export function createAuthController(authService: AuthService) {
             ? body.accessToken
             : headerToken;
         const stellarAddress = body.stellarAddress as string | undefined;
-        const disableAutoProvision = body.disableAutoProvision === true;
         const result = await authService.authenticateWithPrivy({
           accessToken: accessToken || "",
           stellarAddress,
-          disableAutoProvision,
         });
         res.json(result);
       } catch (err) {

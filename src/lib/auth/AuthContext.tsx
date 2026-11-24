@@ -67,7 +67,7 @@ interface AuthContextType {
   authenticatedFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   sendOtpCode: (email: string) => Promise<{ success: boolean; message: string }>;
   verifyOtpCode: (email: string, code: string) => Promise<void>;
-  loginWithGoogle: (idToken?: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   syncPrivyUser: (data: {
     accessToken: string;
     stellarAddress?: string;
@@ -104,16 +104,9 @@ interface AuthContextType {
   isDemoSandbox: boolean;
   selectedDemoPersona: WalletAccount;
   effectiveAccount: WalletAccount | null;
-  // TEMPORARY PHASE 2.2A TEST GUARD
-  activePrivySub: string | null;
-  isPrivyWalletTestMode: boolean;
 }
 
-const viteEnv = (import.meta as { env?: { PROD?: boolean; VITE_PRIVY_WALLET_TEST_MODE?: string; VITE_ALLOW_DEV_SANDBOX?: string } }).env;
-
-// TEMPORARY PHASE 2.2A TEST GUARD: Dev-only opt-in to skip automatic Stellar wallet creation
-export const IS_PRIVY_WALLET_TEST_MODE =
-  !viteEnv?.PROD && viteEnv?.VITE_PRIVY_WALLET_TEST_MODE === "true";
+const viteEnv = (import.meta as { env?: { PROD?: boolean; VITE_ALLOW_DEV_SANDBOX?: string } }).env;
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -143,7 +136,6 @@ export const AuthProvider: React.FC<{
       isPrivyConfigured: effectiveIsPrivyConfigured,
       defaultDevSandboxEnabled:
         viteEnv?.VITE_ALLOW_DEV_SANDBOX !== "false" && !viteEnv?.PROD,
-      disableAutoWalletProvision: IS_PRIVY_WALLET_TEST_MODE,
       isProduction: Boolean(viteEnv?.PROD),
       fetchFn,
     });
@@ -302,13 +294,10 @@ export const AuthProvider: React.FC<{
     [controller]
   );
 
-  const loginWithGoogle = useCallback(
-    async (idToken?: string) => {
-      await controller.loginWithGoogle(idToken);
-      setIsAuthModalOpen(false);
-    },
-    [controller]
-  );
+  const loginWithGoogle = useCallback(async () => {
+    await controller.loginWithGoogle();
+    setIsAuthModalOpen(false);
+  }, [controller]);
 
   const enterSandbox = useCallback(
     async (personaKey: "alice" | "bob" | "charlie" = "alice") => {
@@ -431,8 +420,6 @@ export const AuthProvider: React.FC<{
         isDemoSandbox,
         selectedDemoPersona,
         effectiveAccount,
-        activePrivySub: authState.activePrivySub,
-        isPrivyWalletTestMode: authState.autoWalletProvisionDisabled,
       }}
     >
       {children}

@@ -2,7 +2,6 @@ import crypto from "crypto";
 import path from "path";
 import {
   AppError,
-  OtpRecord,
   ProvisioningRecord,
   SessionRecord,
   UserRecord,
@@ -33,6 +32,46 @@ export interface ConsumeWalletChallengeParams {
   verifyFn: (challenge: WalletChallengeRecord) => void;
 }
 
+export interface ConsumeAndLinkExternalWalletParams {
+  challengeId: string;
+  userId: string;
+  address: string;
+  nowIso: string;
+  consumeToken: string;
+  walletId: string;
+  verifyFn: (challenge: WalletChallengeRecord) => void;
+}
+
+export interface AcquireProvisioningIntentParams {
+  privySub: string;
+  operationId: string;
+  idempotencyKey: string;
+  idempotencyCreatedAt: string;
+  idempotencyCutoffIso: string;
+  externalId: string;
+  nowIso: string;
+  leaseExpiresAt: string;
+  maxAttempts: number;
+}
+
+export interface AcquireProvisioningIntentResult {
+  acquired: boolean;
+  record: ProvisioningRecord;
+}
+
+export interface TransitionProvisioningRecordParams {
+  privySub: string;
+  operationId?: string;
+  expectedStatuses?: ProvisioningRecord["status"][];
+  nextStatus: ProvisioningRecord["status"];
+  walletId?: string | null;
+  stellarAddress?: string | null;
+  leaseExpiresAt?: string | null;
+  nowIso: string;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+}
+
 export interface LinkExternalWalletParams {
   userId: string;
   wallet: UserWalletRecord;
@@ -48,7 +87,6 @@ export interface UnlinkExternalWalletParams {
 export interface AuthRepository {
   findUserById(id: string): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
-  findUserByProviderAndEmail(provider: UserRecord["provider"], email: string): Promise<UserRecord | null>;
   findUserByProviderSubject(provider: UserRecord["provider"], subject: string): Promise<UserRecord | null>;
   findUserByWalletAddress(address: string): Promise<UserRecord | null>;
   saveUser(user: UserRecord): Promise<UserRecord>;
@@ -57,12 +95,24 @@ export interface AuthRepository {
   unlinkExternalWalletFromUser(
     params: UnlinkExternalWalletParams
   ): Promise<{ user: UserRecord; unlinkedWallet: UserWalletRecord }>;
+  consumeChallengeAndLinkWallet?(
+    params: ConsumeAndLinkExternalWalletParams
+  ): Promise<{ user: UserRecord; linkedWallet: UserWalletRecord }>;
+  unlinkExternalWalletIfUnused?(
+    params: UnlinkExternalWalletParams
+  ): Promise<{ user: UserRecord; unlinkedWallet: UserWalletRecord }>;
 
   getProvisioningRecord(privySub: string): Promise<ProvisioningRecord | null>;
   updateProvisioningRecord(
     privySub: string,
     updater: (current: ProvisioningRecord | null) => ProvisioningRecord
   ): Promise<ProvisioningRecord>;
+  acquireProvisioningIntent?(
+    params: AcquireProvisioningIntentParams
+  ): Promise<AcquireProvisioningIntentResult>;
+  transitionProvisioningRecord?(
+    params: TransitionProvisioningRecordParams
+  ): Promise<ProvisioningRecord | null>;
 
   saveWalletChallenge(challenge: WalletChallengeRecord): Promise<WalletChallengeRecord>;
   findWalletChallenge(challengeId: string): Promise<WalletChallengeRecord | null>;
@@ -71,10 +121,6 @@ export interface AuthRepository {
   saveSession(session: SessionRecord): Promise<SessionRecord>;
   findSession(token: string): Promise<SessionRecord | null>;
   deleteSession(token: string): Promise<void>;
-
-  saveOtp(email: string, record: OtpRecord): Promise<void>;
-  findOtp(email: string): Promise<OtpRecord | null>;
-  deleteOtp(email: string): Promise<void>;
 }
 
 /**
@@ -195,14 +241,12 @@ export function getHistoricalUserWalletAddresses(user: UserRecord): string[] {
 export class FileAuthRepository implements AuthRepository {
   private readonly usersStore: JsonFileStore<Record<string, UserRecord>>;
   private readonly sessionsStore: JsonFileStore<Record<string, SessionRecord>>;
-  private readonly otpsStore: JsonFileStore<Record<string, OtpRecord>>;
   private readonly provisioningStore: JsonFileStore<Record<string, ProvisioningRecord>>;
   private readonly challengesStore: JsonFileStore<Record<string, WalletChallengeRecord>>;
 
   constructor(dataDir: string) {
     this.usersStore = new JsonFileStore<Record<string, UserRecord>>(path.join(dataDir, "users.json"));
     this.sessionsStore = new JsonFileStore<Record<string, SessionRecord>>(path.join(dataDir, "sessions.json"));
-    this.otpsStore = new JsonFileStore<Record<string, OtpRecord>>(path.join(dataDir, "otps.json"));
     this.provisioningStore = new JsonFileStore<Record<string, ProvisioningRecord>>(
       path.join(dataDir, "provisioning.json")
     );
@@ -220,18 +264,6 @@ export class FileAuthRepository implements AuthRepository {
     const normalized = email.trim().toLowerCase();
     const users = await this.usersStore.read();
     const found = Object.values(users).find((u) => u.email?.toLowerCase() === normalized);
-    return found ? normalizeUserWallets(found) : null;
-  }
-
-  async findUserByProviderAndEmail(
-    provider: UserRecord["provider"],
-    email: string
-  ): Promise<UserRecord | null> {
-    const normalized = email.trim().toLowerCase();
-    const users = await this.usersStore.read();
-    const found = Object.values(users).find(
-      (u) => u.provider === provider && !u.isSandbox && u.email?.toLowerCase() === normalized
-    );
     return found ? normalizeUserWallets(found) : null;
   }
 
@@ -498,6 +530,136 @@ export class FileAuthRepository implements AuthRepository {
     });
   }
 
+  async acquireProvisioningIntent(
+    params: AcquireProvisioningIntentParams
+  ): Promise<AcquireProvisioningIntentResult> {
+    return this.provisioningStore.update<AcquireProvisioningIntentResult>((current) => {
+      const existing = current[params.privySub] ? structuredClone(current[params.privySub]) : null;
+      const canReuseKey = Boolean(
+        existing &&
+          existing.idempotencyKey &&
+          existing.idempotencyCreatedAt &&
+          existing.idempotencyCreatedAt >= params.idempotencyCutoffIso
+      );
+
+      if (!existing) {
+        const created: ProvisioningRecord = {
+          privySub: params.privySub,
+          status: "pending",
+          operationId: params.operationId,
+          idempotencyKey: params.idempotencyKey,
+          idempotencyCreatedAt: params.idempotencyCreatedAt,
+          externalId: params.externalId,
+          walletId: null,
+          stellarAddress: null,
+          attempts: 1,
+          leaseExpiresAt: params.leaseExpiresAt,
+          createdAt: params.nowIso,
+          updatedAt: params.nowIso,
+          lastAttemptAt: params.nowIso,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        };
+        return {
+          next: { ...current, [params.privySub]: created },
+          result: { acquired: true, record: structuredClone(created) },
+        };
+      }
+
+      const leaseExpired =
+        !existing.leaseExpiresAt || existing.leaseExpiresAt <= params.nowIso;
+      const isRetryableState =
+        existing.status === "failed" ||
+        existing.status === "ambiguous" ||
+        ((existing.status === "pending" || existing.status === "submitted") && leaseExpired);
+
+      if (existing.attempts >= params.maxAttempts) {
+        if (isRetryableState) {
+          const escalated: ProvisioningRecord = {
+            ...existing,
+            status: "manual_review",
+            leaseExpiresAt: null,
+            updatedAt: params.nowIso,
+            lastErrorCode: "PRIVY_PROVISIONING_MAX_ATTEMPTS",
+            lastErrorMessage:
+              "Maximum automatic embedded wallet provisioning attempts exceeded. Manual reconciliation required.",
+          };
+          return {
+            next: { ...current, [params.privySub]: escalated },
+            result: { acquired: false, record: structuredClone(escalated) },
+          };
+        }
+        return {
+          next: current,
+          result: { acquired: false, record: structuredClone(existing) },
+        };
+      }
+
+      if (!isRetryableState) {
+        return {
+          next: current,
+          result: { acquired: false, record: structuredClone(existing) },
+        };
+      }
+
+      const acquiredRecord: ProvisioningRecord = {
+        ...existing,
+        status: "pending",
+        operationId: params.operationId,
+        idempotencyKey: canReuseKey ? existing.idempotencyKey : params.idempotencyKey,
+        idempotencyCreatedAt: canReuseKey
+          ? existing.idempotencyCreatedAt
+          : params.idempotencyCreatedAt,
+        externalId: params.externalId,
+        attempts: existing.attempts + 1,
+        leaseExpiresAt: params.leaseExpiresAt,
+        updatedAt: params.nowIso,
+        lastAttemptAt: params.nowIso,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+      };
+      return {
+        next: { ...current, [params.privySub]: acquiredRecord },
+        result: { acquired: true, record: structuredClone(acquiredRecord) },
+      };
+    });
+  }
+
+  async transitionProvisioningRecord(
+    params: TransitionProvisioningRecordParams
+  ): Promise<ProvisioningRecord | null> {
+    return this.provisioningStore.update<ProvisioningRecord | null>((current) => {
+      const existing = current[params.privySub];
+      if (!existing) {
+        return { next: current, result: null };
+      }
+      if (params.operationId && existing.operationId !== params.operationId) {
+        return { next: current, result: null };
+      }
+      if (
+        params.expectedStatuses &&
+        params.expectedStatuses.length > 0 &&
+        !params.expectedStatuses.includes(existing.status)
+      ) {
+        return { next: current, result: null };
+      }
+      const updated: ProvisioningRecord = {
+        ...existing,
+        status: params.nextStatus,
+        walletId: params.walletId ?? existing.walletId ?? null,
+        stellarAddress: params.stellarAddress ?? existing.stellarAddress ?? null,
+        leaseExpiresAt: params.leaseExpiresAt !== undefined ? params.leaseExpiresAt : null,
+        updatedAt: params.nowIso,
+        lastErrorCode: params.lastErrorCode !== undefined ? params.lastErrorCode : null,
+        lastErrorMessage: params.lastErrorMessage !== undefined ? params.lastErrorMessage : null,
+      };
+      return {
+        next: { ...current, [params.privySub]: updated },
+        result: structuredClone(updated),
+      };
+    });
+  }
+
   async saveWalletChallenge(challenge: WalletChallengeRecord): Promise<WalletChallengeRecord> {
     return this.challengesStore.update((current) => {
       const next = { ...current, [challenge.id]: structuredClone(challenge) };
@@ -580,32 +742,6 @@ export class FileAuthRepository implements AuthRepository {
       }
       const next = { ...current };
       delete next[token];
-      return { next, result: undefined };
-    });
-  }
-
-  async saveOtp(email: string, record: OtpRecord): Promise<void> {
-    const normalized = email.trim().toLowerCase();
-    await this.otpsStore.update((current) => {
-      const next = { ...current, [normalized]: structuredClone(record) };
-      return { next, result: undefined };
-    });
-  }
-
-  async findOtp(email: string): Promise<OtpRecord | null> {
-    const normalized = email.trim().toLowerCase();
-    const otps = await this.otpsStore.read();
-    return otps[normalized] ? structuredClone(otps[normalized]) : null;
-  }
-
-  async deleteOtp(email: string): Promise<void> {
-    const normalized = email.trim().toLowerCase();
-    await this.otpsStore.update((current) => {
-      if (!current[normalized]) {
-        return { next: current, result: undefined };
-      }
-      const next = { ...current };
-      delete next[normalized];
       return { next, result: undefined };
     });
   }

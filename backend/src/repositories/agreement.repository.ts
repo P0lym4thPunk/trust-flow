@@ -6,6 +6,7 @@ export interface AgreementRepository {
   findAll(): Promise<AgreementRecord[]>;
   findById(id: string): Promise<AgreementRecord | null>;
   create(record: AgreementRecord): Promise<AgreementRecord>;
+  createForUserActiveWallet?(params: { userId: string; record: AgreementRecord }): Promise<AgreementRecord>;
   update(
     id: string,
     expectedVersion: number | undefined,
@@ -41,6 +42,13 @@ export class FileAgreementRepository implements AgreementRepository {
       const next = { ...current, [record.id]: structuredClone(record) };
       return { next, result: structuredClone(record) };
     });
+  }
+
+  async createForUserActiveWallet(params: {
+    userId: string;
+    record: AgreementRecord;
+  }): Promise<AgreementRecord> {
+    return this.create(params.record);
   }
 
   async update(

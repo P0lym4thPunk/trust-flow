@@ -11,7 +11,7 @@ import { createAuthRoutes } from "./routes/auth.routes.js";
 import { createEscrowRoutes } from "./routes/escrow.routes.js";
 import { AgreementService } from "./services/agreement.service.js";
 import { AiService } from "./services/ai.service.js";
-import { AuthService, OtpDeliveryProvider, WebhookOtpDeliveryProvider } from "./services/auth.service.js";
+import { AuthService } from "./services/auth.service.js";
 import { FetchLike, JwtVerifierService } from "./services/jwtVerifier.service.js";
 import { PrivyClientService } from "./services/privyClient.service.js";
 
@@ -21,7 +21,6 @@ export interface CreateApiModuleOptions {
   config?: ServerRuntimeConfig;
   agreementRepo?: AgreementRepository;
   authRepo?: AuthRepository;
-  otpDelivery?: OtpDeliveryProvider;
   fetchFn?: FetchLike;
   privyClient?: PrivyClientService;
 }
@@ -45,15 +44,11 @@ export function createApiModule(options: CreateApiModuleOptions = {}) {
       baseUrl: config.auth.privyApiBaseUrl,
       timeoutMs: config.auth.privyApiTimeoutMs,
     });
-  const otpDelivery =
-    options.otpDelivery || new WebhookOtpDeliveryProvider(config.auth.emailOtpWebhookUrl, fetchFn);
-
   const operationLock = new KeyedOperationLock();
   const authService = new AuthService(
     authRepo,
     config.auth,
     jwtVerifier,
-    otpDelivery,
     config.horizonUrl,
     fetchFn,
     privyClient,
@@ -63,7 +58,7 @@ export function createApiModule(options: CreateApiModuleOptions = {}) {
   );
   const agreementService = new AgreementService(agreementRepo, authRepo, operationLock);
   const aiService = new AiService(config.ai);
-  const stellarRpc = new StellarRpcAdapter();
+  const stellarRpc = new StellarRpcAdapter(config.horizonUrl);
 
   const router = Router();
   router.use("/auth", createAuthRoutes(authService));
@@ -109,5 +104,4 @@ export * from "./services/jwtVerifier.service.js";
 export * from "./services/privyClient.service.js";
 export * from "./middleware/auth.middleware.js";
 export * from "./adapters/trustlessWork.adapter.js";
-export * from "./adapters/pollar.adapter.js";
 export * from "./adapters/stellarRpc.adapter.js";

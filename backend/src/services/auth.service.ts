@@ -15,51 +15,6 @@ import {
 import { JwtVerifierService } from "./jwtVerifier.service.js";
 import { PrivyClientService } from "./privyClient.service.js";
 
-export interface OtpDeliveryProvider {
-  isConfigured(): boolean;
-  sendOtp(email: string, code: string): Promise<void>;
-}
-
-export class WebhookOtpDeliveryProvider implements OtpDeliveryProvider {
-  constructor(
-    private readonly webhookUrl: string | null,
-    private readonly fetchFn: typeof fetch = globalThis.fetch
-  ) {}
-
-  isConfigured(): boolean {
-    return Boolean(this.webhookUrl && this.webhookUrl.trim().length > 0);
-  }
-
-  async sendOtp(email: string, code: string): Promise<void> {
-    if (!this.webhookUrl) {
-      throw new AppError(
-        503,
-        "EMAIL_OTP_UNAVAILABLE",
-        "Email verification delivery is not configured on this server."
-      );
-    }
-
-    const res = await this.fetchFn(this.webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        channel: "email_otp",
-        to: email,
-        code,
-        subject: "Your TrustFlow verification code",
-      }),
-    });
-
-    if (!res.ok) {
-      throw new AppError(
-        502,
-        "EMAIL_OTP_DELIVERY_FAILED",
-        `Email delivery provider returned status ${res.status}.`
-      );
-    }
-  }
-}
-
 export interface SandboxPersonaDefinition {
   id: string;
   key: "alice" | "bob" | "charlie";
@@ -108,6 +63,8 @@ export interface WalletStatusPayload {
 }
 
 const PRIVY_IDEMPOTENCY_WINDOW_MS = 23 * 60 * 60 * 1000;
+const PRIVY_PROVISIONING_LEASE_MS = 30 * 1000;
+const PRIVY_MAX_PROVISIONING_ATTEMPTS = 5;
 const WALLET_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const TERMINAL_AGREEMENT_STATUSES = new Set(["RELEASED", "REFUNDED", "CANCELLED"]);
 
@@ -155,7 +112,6 @@ function normalizeExternalWalletProvider(rawProvider?: string): string {
 }
 
 export class AuthService {
-  private readonly otpStartBuckets = new Map<string, number[]>();
   private readonly privyProvisioningLocks = new Map<string, Promise<unknown>>();
   private readonly privyClient: PrivyClientService;
   private readonly operationLock: KeyedOperationLock;
@@ -164,7 +120,6 @@ export class AuthService {
     private readonly repo: AuthRepository,
     private readonly config: AuthRuntimeConfig,
     private readonly jwtVerifier: JwtVerifierService,
-    private readonly otpDelivery: OtpDeliveryProvider,
     private readonly horizonUrl: string,
     private readonly fetchFn: typeof fetch = globalThis.fetch,
     privyClient?: PrivyClientService,
@@ -228,49 +183,14 @@ export class AuthService {
 
   public getAuthCapabilities() {
     const privyConfigured = Boolean(this.config.privyAppId && this.config.privyAppSecret);
-    if (this.isProd) {
-      return {
-        emailOtpConfigured: false,
-        googleConfigured: false,
-        privyConfigured,
-        devSandboxEnabled: false,
-        legacyAuthDisabled: true,
-      };
-    }
-
     return {
-      emailOtpConfigured: this.otpDelivery.isConfigured(),
-      googleConfigured: Boolean(this.config.googleClientId),
       privyConfigured,
-      devSandboxEnabled: this.config.allowDevSandbox,
-      legacyAuthDisabled: false,
+      devSandboxEnabled: this.isProd ? false : this.config.allowDevSandbox,
     };
-  }
-
-  private hashOtp(email: string, code: string, salt: string): string {
-    return crypto
-      .createHmac("sha256", this.config.otpSecret)
-      .update(`${email}:${salt}:${code}`)
-      .digest("hex");
   }
 
   private createSessionToken(): string {
     return `tf-sess-${crypto.randomBytes(32).toString("hex")}`;
-  }
-
-  private checkOtpStartRateLimit(key: string): void {
-    const now = Date.now();
-    const windowStart = now - this.config.otpRateLimitWindowMs;
-    const timestamps = (this.otpStartBuckets.get(key) || []).filter((ts) => ts > windowStart);
-    if (timestamps.length >= this.config.otpStartRateLimitMax) {
-      throw new AppError(
-        429,
-        "OTP_RATE_LIMITED",
-        "Too many verification code requests. Please wait before trying again."
-      );
-    }
-    timestamps.push(now);
-    this.otpStartBuckets.set(key, timestamps);
   }
 
   private async withPrivySubLock<T>(privySub: string, fn: () => Promise<T>): Promise<T> {
@@ -374,227 +294,42 @@ export class AuthService {
     return { token, user, wallet };
   }
 
-  public async startEmailOtp(email: string, clientKey: string): Promise<{ success: true; message: string }> {
-    if (this.isProd) {
-      throw new AppError(
-        410,
-        "LEGACY_AUTH_DISABLED",
-        "Legacy email OTP routes are disabled in production. Authenticate with Privy instead."
-      );
-    }
-
-    if (!email || typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      throw new AppError(400, "INVALID_EMAIL", "A valid email address is required.");
-    }
-
-    if (!this.otpDelivery.isConfigured()) {
-      throw new AppError(
-        503,
-        "EMAIL_OTP_UNAVAILABLE",
-        "Email verification delivery is not configured on this server. Configure an email delivery provider or use test sandbox mode in development."
-      );
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    this.checkOtpStartRateLimit(`email:${normalizedEmail}`);
-    this.checkOtpStartRateLimit(`ip:${clientKey}`);
-
-    const code = crypto.randomInt(100000, 1000000).toString();
-    const salt = crypto.randomBytes(16).toString("hex");
-    const codeHash = this.hashOtp(normalizedEmail, code, salt);
-
-    await this.repo.saveOtp(normalizedEmail, {
-      email: normalizedEmail,
-      codeHash,
-      salt,
-      expiresAt: Date.now() + this.config.otpTtlMs,
-      attempts: 0,
-      maxAttempts: this.config.otpMaxAttempts,
-      createdAt: Date.now(),
-    });
-
-    await this.otpDelivery.sendOtp(normalizedEmail, code);
-
-    return {
-      success: true,
-      message: `Verification code sent to ${normalizedEmail}.`,
-    };
-  }
-
-  public async verifyEmailOtp(email: string, code: string) {
-    if (this.isProd) {
-      throw new AppError(
-        410,
-        "LEGACY_AUTH_DISABLED",
-        "Legacy email OTP routes are disabled in production. Authenticate with Privy instead."
-      );
-    }
-
-    if (!email || typeof email !== "string" || !code || typeof code !== "string") {
-      throw new AppError(400, "MISSING_OTP_FIELDS", "Email and verification code are required.");
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    const record = await this.repo.findOtp(normalizedEmail);
-    if (!record) {
-      throw new AppError(401, "INVALID_OTP", "Invalid or expired verification code.");
-    }
-
-    if (Date.now() > record.expiresAt) {
-      await this.repo.deleteOtp(normalizedEmail);
-      throw new AppError(401, "OTP_EXPIRED", "Verification code has expired. Request a new code.");
-    }
-
-    if (record.attempts >= record.maxAttempts) {
-      await this.repo.deleteOtp(normalizedEmail);
-      throw new AppError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many failed verification attempts. Request a new code.");
-    }
-
-    const candidateHash = this.hashOtp(normalizedEmail, code.trim(), record.salt);
-    const expectedBuf = Buffer.from(record.codeHash, "hex");
-    const actualBuf = Buffer.from(candidateHash, "hex");
-
-    const matches = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
-    if (!matches) {
-      const nextAttempts = record.attempts + 1;
-      if (nextAttempts >= record.maxAttempts) {
-        await this.repo.deleteOtp(normalizedEmail);
-        throw new AppError(429, "OTP_ATTEMPTS_EXCEEDED", "Too many failed verification attempts. Request a new code.");
-      }
-      await this.repo.saveOtp(normalizedEmail, { ...record, attempts: nextAttempts });
-      throw new AppError(401, "INVALID_OTP", "Invalid verification code.");
-    }
-
-    await this.repo.deleteOtp(normalizedEmail);
-
-    const nowIso = new Date().toISOString();
-    let user = await this.repo.findUserByProviderAndEmail("email_otp", normalizedEmail);
-    let isNewUser = false;
-
-    if (!user) {
-      const colliding = await this.repo.findUserByEmail(normalizedEmail);
-      if (colliding && colliding.provider !== "email_otp") {
-        throw new AppError(
-          409,
-          "CROSS_PROVIDER_EMAIL_CONFLICT",
-          "An account with this email already exists under another authentication provider."
-        );
-      }
-
-      isNewUser = true;
-      user = normalizeUserWallets({
-        id: `usr-${crypto.randomUUID()}`,
-        email: normalizedEmail,
-        displayName: normalizedEmail.split("@")[0],
-        avatar: "✨",
-        provider: "email_otp",
-        authVerified: true,
-        stellarAddress: null,
-        walletCustody: "none",
-        wallets: [],
-        primaryWalletAddress: null,
-        isSandbox: false,
-        createdAt: nowIso,
-        lastLoginAt: nowIso,
-      });
-    } else {
-      user = normalizeUserWallets({
-        ...user,
-        lastLoginAt: nowIso,
-      });
-    }
-
-    await this.repo.saveUser(user);
-    const session = await this.issueSession(user);
-    return { ...session, isNewUser };
-  }
-
-  public async authenticateWithGoogle(idToken: string) {
-    if (this.isProd) {
-      throw new AppError(
-        410,
-        "LEGACY_AUTH_DISABLED",
-        "Legacy Google login is disabled in production. Authenticate with Privy instead."
-      );
-    }
-
-    if (!this.config.googleClientId) {
-      throw new AppError(
-        503,
-        "GOOGLE_AUTH_UNAVAILABLE",
-        "Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID)."
-      );
-    }
-
-    if (!idToken || typeof idToken !== "string") {
-      throw new AppError(400, "MISSING_GOOGLE_TOKEN", "A verified Google ID token (idToken) is required.");
-    }
-
-    const verified = await this.jwtVerifier.verifyGoogleIdToken(idToken, this.config.googleClientId);
-    const nowIso = new Date().toISOString();
-
-    let user = await this.repo.findUserByProviderSubject("google", verified.sub);
-    let isNewUser = false;
-
-    if (!user) {
-      const colliding = await this.repo.findUserByEmail(verified.email);
-      if (colliding) {
-        throw new AppError(
-          409,
-          "CROSS_PROVIDER_EMAIL_CONFLICT",
-          "An account with this email already exists under another authentication provider or identity."
-        );
-      }
-
-      isNewUser = true;
-      user = normalizeUserWallets({
-        id: `usr-${crypto.randomUUID()}`,
-        email: verified.email,
-        displayName: verified.name || verified.email.split("@")[0],
-        avatar: "🌐",
-        provider: "google",
-        authVerified: true,
-        providerSubject: verified.sub,
-        stellarAddress: null,
-        walletCustody: "none",
-        wallets: [],
-        primaryWalletAddress: null,
-        isSandbox: false,
-        createdAt: nowIso,
-        lastLoginAt: nowIso,
-      });
-    } else {
-      user = normalizeUserWallets({
-        ...user,
-        providerSubject: user.providerSubject || verified.sub,
-        displayName: verified.name || user.displayName,
-        lastLoginAt: nowIso,
-      });
-    }
-
-    await this.repo.saveUser(user);
-    const session = await this.issueSession(user);
-    return { ...session, isNewUser };
-  }
-
   private async markProvisioningCompleted(
     privySub: string,
     wallet: { address: string; walletId: string | null },
-    externalId: string
+    externalId: string,
+    operationId?: string
   ): Promise<void> {
     const existing = await this.repo.getProvisioningRecord(privySub);
     if (!existing) return;
 
     const nowIso = new Date().toISOString();
+    if (this.repo.transitionProvisioningRecord) {
+      await this.repo.transitionProvisioningRecord({
+        privySub,
+        operationId,
+        nextStatus: "completed",
+        walletId: wallet.walletId ?? existing.walletId ?? null,
+        stellarAddress: wallet.address,
+        leaseExpiresAt: null,
+        nowIso,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+      });
+      return;
+    }
+
     await this.repo.updateProvisioningRecord(privySub, (current) => ({
       privySub,
       status: "completed",
+      operationId: operationId || current?.operationId || existing.operationId,
       idempotencyKey: current?.idempotencyKey || existing.idempotencyKey,
       idempotencyCreatedAt: current?.idempotencyCreatedAt || existing.idempotencyCreatedAt,
       externalId: current?.externalId || externalId,
       walletId: wallet.walletId ?? current?.walletId ?? null,
       stellarAddress: wallet.address,
       attempts: current?.attempts ?? existing.attempts,
+      leaseExpiresAt: null,
       createdAt: current?.createdAt || existing.createdAt,
       updatedAt: nowIso,
       lastAttemptAt: current?.lastAttemptAt || nowIso,
@@ -603,11 +338,62 @@ export class AuthService {
     }));
   }
 
+  private async transitionProvisioningState(
+    privySub: string,
+    params: {
+      operationId?: string;
+      expectedStatuses?: ProvisioningRecord["status"][];
+      nextStatus: ProvisioningRecord["status"];
+      idempotencyKey: string;
+      idempotencyCreatedAt: string;
+      externalId: string;
+      walletId?: string | null;
+      stellarAddress?: string | null;
+      leaseExpiresAt?: string | null;
+      nowIso: string;
+      lastErrorCode?: string | null;
+      lastErrorMessage?: string | null;
+    }
+  ): Promise<void> {
+    if (this.repo.transitionProvisioningRecord) {
+      await this.repo.transitionProvisioningRecord({
+        privySub,
+        operationId: params.operationId,
+        expectedStatuses: params.expectedStatuses,
+        nextStatus: params.nextStatus,
+        walletId: params.walletId,
+        stellarAddress: params.stellarAddress,
+        leaseExpiresAt: params.leaseExpiresAt ?? null,
+        nowIso: params.nowIso,
+        lastErrorCode: params.lastErrorCode ?? null,
+        lastErrorMessage: params.lastErrorMessage ?? null,
+      });
+      return;
+    }
+
+    await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
+      privySub,
+      status: params.nextStatus,
+      operationId: params.operationId || current?.operationId,
+      idempotencyKey: current?.idempotencyKey || params.idempotencyKey,
+      idempotencyCreatedAt: current?.idempotencyCreatedAt || params.idempotencyCreatedAt,
+      externalId: current?.externalId || params.externalId,
+      walletId: params.walletId ?? current?.walletId ?? null,
+      stellarAddress: params.stellarAddress ?? current?.stellarAddress ?? null,
+      attempts: current?.attempts ?? 1,
+      leaseExpiresAt: params.leaseExpiresAt ?? null,
+      createdAt: current?.createdAt || params.nowIso,
+      updatedAt: params.nowIso,
+      lastAttemptAt: current?.lastAttemptAt || params.nowIso,
+      lastErrorCode: params.lastErrorCode ?? null,
+      lastErrorMessage: params.lastErrorMessage ?? null,
+    }));
+  }
+
   private async resolveOrProvisionEmbeddedStellarWallet(params: {
     privySub: string;
     appId: string;
     appSecret: string;
-    disableAutoProvision?: boolean;
   }): Promise<{
     address: string;
     walletId: string | null;
@@ -639,17 +425,6 @@ export class AuthService {
       };
     }
 
-    // Preserve VITE_PRIVY_WALLET_TEST_MODE explicit guard strictly outside production
-    if (!this.isProd && params.disableAutoProvision === true) {
-      throw new AppError(
-        403,
-        "NO_EMBEDDED_STELLAR_WALLET",
-        initialUser.sawExternalStellarWallet
-          ? "Privy account has only an external Stellar wallet; an embedded Privy Stellar wallet is required."
-          : "Privy account does not have a linked embedded Stellar wallet."
-      );
-    }
-
     // 2. Check authoritative Privy wallet list before issuing any provisioning request
     const listedWallets = await this.privyClient.listUserStellarWallets({ privySub, appId, appSecret });
     if (listedWallets.length > 1) {
@@ -670,39 +445,99 @@ export class AuthService {
       };
     }
 
-    // 3. Coordinate provisioning using persistent .data/provisioning.json state
+    // 3. Coordinate provisioning using persistent lease-guarded state machine
     const existingProv = await this.repo.getProvisioningRecord(privySub);
+    if (existingProv?.status === "manual_review") {
+      throw new AppError(
+        409,
+        "PROVISIONING_MANUAL_REVIEW",
+        "Embedded Stellar wallet provisioning requires manual reconciliation after repeated failures."
+      );
+    }
+
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
+    const leaseExpiresAt = new Date(nowMs + PRIVY_PROVISIONING_LEASE_MS).toISOString();
+    const idempotencyCutoffIso = new Date(nowMs - PRIVY_IDEMPOTENCY_WINDOW_MS).toISOString();
+    const operationId = `op-${crypto.randomUUID()}`;
+    const candidateIdempotencyKey = `tf-prov-${crypto.randomUUID()}`;
 
-    const canReuseIdempotencyKey = Boolean(
-      existingProv?.idempotencyKey &&
-        existingProv?.idempotencyCreatedAt &&
-        nowMs - Date.parse(existingProv.idempotencyCreatedAt) < PRIVY_IDEMPOTENCY_WINDOW_MS
-    );
+    let idempotencyKey: string;
+    let idempotencyCreatedAt: string;
 
-    const idempotencyKey = canReuseIdempotencyKey
-      ? existingProv!.idempotencyKey
-      : `tf-prov-${crypto.randomUUID()}`;
-    const idempotencyCreatedAt = canReuseIdempotencyKey
-      ? existingProv!.idempotencyCreatedAt
-      : nowIso;
+    if (this.repo.acquireProvisioningIntent) {
+      const intent = await this.repo.acquireProvisioningIntent({
+        privySub,
+        operationId,
+        idempotencyKey: candidateIdempotencyKey,
+        idempotencyCreatedAt: nowIso,
+        idempotencyCutoffIso,
+        externalId,
+        nowIso,
+        leaseExpiresAt,
+        maxAttempts: PRIVY_MAX_PROVISIONING_ATTEMPTS,
+      });
 
-    await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
-      privySub,
-      status: "pending",
+      if (!intent.acquired) {
+        if (intent.record.status === "manual_review") {
+          throw new AppError(
+            409,
+            "PROVISIONING_MANUAL_REVIEW",
+            "Embedded Stellar wallet provisioning requires manual reconciliation after repeated failures."
+          );
+        }
+        throw new AppError(
+          409,
+          "PRIVY_PROVISIONING_IN_PROGRESS",
+          "Embedded Stellar wallet provisioning is already in progress. Please retry in a few seconds."
+        );
+      }
+
+      idempotencyKey = intent.record.idempotencyKey;
+      idempotencyCreatedAt = intent.record.idempotencyCreatedAt;
+    } else {
+      const canReuseIdempotencyKey = Boolean(
+        existingProv?.idempotencyKey &&
+          existingProv?.idempotencyCreatedAt &&
+          nowMs - Date.parse(existingProv.idempotencyCreatedAt) < PRIVY_IDEMPOTENCY_WINDOW_MS
+      );
+
+      idempotencyKey = canReuseIdempotencyKey
+        ? existingProv!.idempotencyKey
+        : candidateIdempotencyKey;
+      idempotencyCreatedAt = canReuseIdempotencyKey
+        ? existingProv!.idempotencyCreatedAt
+        : nowIso;
+
+      await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
+        privySub,
+        status: "pending",
+        operationId,
+        idempotencyKey,
+        idempotencyCreatedAt,
+        externalId,
+        walletId: current?.walletId ?? null,
+        stellarAddress: current?.stellarAddress ?? null,
+        attempts: (current?.attempts ?? 0) + 1,
+        leaseExpiresAt,
+        createdAt: current?.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastAttemptAt: nowIso,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+      }));
+    }
+
+    await this.transitionProvisioningState(privySub, {
+      operationId,
+      expectedStatuses: ["pending"],
+      nextStatus: "submitted",
       idempotencyKey,
       idempotencyCreatedAt,
       externalId,
-      walletId: current?.walletId ?? null,
-      stellarAddress: current?.stellarAddress ?? null,
-      attempts: (current?.attempts ?? 0) + 1,
-      createdAt: current?.createdAt || nowIso,
-      updatedAt: nowIso,
-      lastAttemptAt: nowIso,
-      lastErrorCode: null,
-      lastErrorMessage: null,
-    }));
+      leaseExpiresAt,
+      nowIso: new Date().toISOString(),
+    });
 
     let createdWallet;
     try {
@@ -718,21 +553,18 @@ export class AuthService {
       const errorMsg =
         createErr instanceof Error ? createErr.message : "Privy wallet provisioning request did not finish cleanly.";
 
-      await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
-        privySub,
-        status: "ambiguous",
+      await this.transitionProvisioningState(privySub, {
+        operationId,
+        expectedStatuses: ["pending", "submitted"],
+        nextStatus: "ambiguous",
         idempotencyKey,
         idempotencyCreatedAt,
         externalId,
-        walletId: current?.walletId ?? null,
-        stellarAddress: current?.stellarAddress ?? null,
-        attempts: current?.attempts ?? 1,
-        createdAt: current?.createdAt || nowIso,
-        updatedAt: new Date().toISOString(),
-        lastAttemptAt: current?.lastAttemptAt || nowIso,
+        leaseExpiresAt: null,
+        nowIso: new Date().toISOString(),
         lastErrorCode: errorCode,
         lastErrorMessage: errorMsg,
-      }));
+      });
 
       // Reconcile against authoritative Privy user and wallet endpoints before declaring failure
       try {
@@ -746,7 +578,7 @@ export class AuthService {
         }
         if (reconciledUser.embeddedWallets.length === 1) {
           const recovered = reconciledUser.embeddedWallets[0];
-          await this.markProvisioningCompleted(privySub, recovered, externalId);
+          await this.markProvisioningCompleted(privySub, recovered, externalId, operationId);
           return {
             address: recovered.address,
             walletId: recovered.walletId,
@@ -765,7 +597,7 @@ export class AuthService {
         }
         if (reconciledList.length === 1) {
           const recovered = { address: reconciledList[0].address, walletId: reconciledList[0].id };
-          await this.markProvisioningCompleted(privySub, recovered, externalId);
+          await this.markProvisioningCompleted(privySub, recovered, externalId, operationId);
           return {
             address: recovered.address,
             walletId: recovered.walletId,
@@ -774,38 +606,32 @@ export class AuthService {
           };
         }
 
-        await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
-          privySub,
-          status: "failed",
+        await this.transitionProvisioningState(privySub, {
+          operationId,
+          expectedStatuses: ["ambiguous"],
+          nextStatus: "failed",
           idempotencyKey,
           idempotencyCreatedAt,
           externalId,
-          walletId: null,
-          stellarAddress: null,
-          attempts: current?.attempts ?? 1,
-          createdAt: current?.createdAt || nowIso,
-          updatedAt: new Date().toISOString(),
-          lastAttemptAt: current?.lastAttemptAt || nowIso,
+          leaseExpiresAt: null,
+          nowIso: new Date().toISOString(),
           lastErrorCode: errorCode,
           lastErrorMessage: errorMsg,
-        }));
+        });
       } catch (reconcileErr) {
         if (reconcileErr instanceof AppError && reconcileErr.code === "MULTIPLE_EMBEDDED_STELLAR_WALLETS") {
-          await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
-            privySub,
-            status: "failed",
+          await this.transitionProvisioningState(privySub, {
+            operationId,
+            expectedStatuses: ["ambiguous"],
+            nextStatus: "manual_review",
             idempotencyKey,
             idempotencyCreatedAt,
             externalId,
-            walletId: null,
-            stellarAddress: null,
-            attempts: current?.attempts ?? 1,
-            createdAt: current?.createdAt || nowIso,
-            updatedAt: new Date().toISOString(),
-            lastAttemptAt: current?.lastAttemptAt || nowIso,
+            leaseExpiresAt: null,
+            nowIso: new Date().toISOString(),
             lastErrorCode: reconcileErr.code,
             lastErrorMessage: reconcileErr.message,
-          }));
+          });
           throw reconcileErr;
         }
         // Leave record in "ambiguous" state if re-query itself failed so next sync reconciles safely
@@ -815,51 +641,140 @@ export class AuthService {
     }
 
     // 4. Verify the newly provisioned wallet against authoritative Privy state before binding user
-    const verifiedUser = await this.privyClient.getUser({ privySub, appId, appSecret });
-    if (verifiedUser.embeddedWallets.length > 1) {
-      throw new AppError(
-        409,
-        "MULTIPLE_EMBEDDED_STELLAR_WALLETS",
-        "Multiple embedded Stellar wallets are linked to this Privy account."
-      );
-    }
-
+    let verifiedUser;
     let authoritativeAddress: string | null = null;
     let authoritativeWalletId: string | null = createdWallet.id;
 
-    if (verifiedUser.embeddedWallets.length === 1) {
-      if (verifiedUser.embeddedWallets[0].address !== createdWallet.address) {
-        throw new AppError(
-          502,
-          "PRIVY_RESPONSE_INVALID",
-          "Provisioned wallet does not match authoritative Privy user wallet state."
-        );
-      }
-      authoritativeAddress = verifiedUser.embeddedWallets[0].address;
-      authoritativeWalletId = verifiedUser.embeddedWallets[0].walletId ?? createdWallet.id;
-    } else {
-      const verifiedList = await this.privyClient.listUserStellarWallets({ privySub, appId, appSecret });
-      if (verifiedList.length > 1) {
+    try {
+      verifiedUser = await this.privyClient.getUser({ privySub, appId, appSecret });
+      if (verifiedUser.embeddedWallets.length > 1) {
+        await this.transitionProvisioningState(privySub, {
+          operationId,
+          expectedStatuses: ["submitted", "pending"],
+          nextStatus: "manual_review",
+          idempotencyKey,
+          idempotencyCreatedAt,
+          externalId,
+          leaseExpiresAt: null,
+          nowIso: new Date().toISOString(),
+          lastErrorCode: "MULTIPLE_EMBEDDED_STELLAR_WALLETS",
+          lastErrorMessage: "Multiple embedded Stellar wallets are linked to this Privy account.",
+        });
         throw new AppError(
           409,
           "MULTIPLE_EMBEDDED_STELLAR_WALLETS",
           "Multiple embedded Stellar wallets are linked to this Privy account."
         );
       }
-      if (verifiedList.length === 1) {
-        if (verifiedList[0].address !== createdWallet.address) {
+
+      if (verifiedUser.embeddedWallets.length === 1) {
+        if (verifiedUser.embeddedWallets[0].address !== createdWallet.address) {
+          await this.transitionProvisioningState(privySub, {
+            operationId,
+            expectedStatuses: ["submitted", "pending"],
+            nextStatus: "manual_review",
+            idempotencyKey,
+            idempotencyCreatedAt,
+            externalId,
+            leaseExpiresAt: null,
+            nowIso: new Date().toISOString(),
+            lastErrorCode: "PRIVY_RESPONSE_INVALID",
+            lastErrorMessage: "Provisioned wallet does not match authoritative Privy user wallet state.",
+          });
           throw new AppError(
             502,
             "PRIVY_RESPONSE_INVALID",
-            "Provisioned wallet does not match authoritative Privy wallet list state."
+            "Provisioned wallet does not match authoritative Privy user wallet state."
           );
         }
-        authoritativeAddress = verifiedList[0].address;
-        authoritativeWalletId = verifiedList[0].id;
+        authoritativeAddress = verifiedUser.embeddedWallets[0].address;
+        authoritativeWalletId = verifiedUser.embeddedWallets[0].walletId ?? createdWallet.id;
+      } else {
+        const verifiedList = await this.privyClient.listUserStellarWallets({ privySub, appId, appSecret });
+        if (verifiedList.length > 1) {
+          await this.transitionProvisioningState(privySub, {
+            operationId,
+            expectedStatuses: ["submitted", "pending"],
+            nextStatus: "manual_review",
+            idempotencyKey,
+            idempotencyCreatedAt,
+            externalId,
+            leaseExpiresAt: null,
+            nowIso: new Date().toISOString(),
+            lastErrorCode: "MULTIPLE_EMBEDDED_STELLAR_WALLETS",
+            lastErrorMessage: "Multiple embedded Stellar wallets are linked to this Privy account.",
+          });
+          throw new AppError(
+            409,
+            "MULTIPLE_EMBEDDED_STELLAR_WALLETS",
+            "Multiple embedded Stellar wallets are linked to this Privy account."
+          );
+        }
+        if (verifiedList.length === 1) {
+          if (verifiedList[0].address !== createdWallet.address) {
+            await this.transitionProvisioningState(privySub, {
+              operationId,
+              expectedStatuses: ["submitted", "pending"],
+              nextStatus: "manual_review",
+              idempotencyKey,
+              idempotencyCreatedAt,
+              externalId,
+              leaseExpiresAt: null,
+              nowIso: new Date().toISOString(),
+              lastErrorCode: "PRIVY_RESPONSE_INVALID",
+              lastErrorMessage: "Provisioned wallet does not match authoritative Privy wallet list state.",
+            });
+            throw new AppError(
+              502,
+              "PRIVY_RESPONSE_INVALID",
+              "Provisioned wallet does not match authoritative Privy wallet list state."
+            );
+          }
+          authoritativeAddress = verifiedList[0].address;
+          authoritativeWalletId = verifiedList[0].id;
+        }
       }
+    } catch (verifyErr: unknown) {
+      if (
+        verifyErr instanceof AppError &&
+        (verifyErr.code === "MULTIPLE_EMBEDDED_STELLAR_WALLETS" ||
+          verifyErr.code === "PRIVY_RESPONSE_INVALID" ||
+          verifyErr.code === "PRIVY_PROVISIONING_UNCONFIRMED")
+      ) {
+        throw verifyErr;
+      }
+      await this.transitionProvisioningState(privySub, {
+        operationId,
+        expectedStatuses: ["submitted", "pending"],
+        nextStatus: "ambiguous",
+        idempotencyKey,
+        idempotencyCreatedAt,
+        externalId,
+        leaseExpiresAt: null,
+        nowIso: new Date().toISOString(),
+        lastErrorCode: verifyErr instanceof AppError ? verifyErr.code : "PRIVY_VERIFICATION_FAILED",
+        lastErrorMessage:
+          verifyErr instanceof Error
+            ? verifyErr.message
+            : "Post-create Privy wallet verification failed.",
+      });
+      throw verifyErr;
     }
 
     if (!authoritativeAddress) {
+      await this.transitionProvisioningState(privySub, {
+        operationId,
+        expectedStatuses: ["submitted", "pending"],
+        nextStatus: "ambiguous",
+        idempotencyKey,
+        idempotencyCreatedAt,
+        externalId,
+        leaseExpiresAt: null,
+        nowIso: new Date().toISOString(),
+        lastErrorCode: "PRIVY_PROVISIONING_UNCONFIRMED",
+        lastErrorMessage:
+          "Privy wallet creation completed, but authoritative wallet verification could not confirm the wallet.",
+      });
       throw new AppError(
         502,
         "PRIVY_PROVISIONING_UNCONFIRMED",
@@ -867,21 +782,12 @@ export class AuthService {
       );
     }
 
-    await this.repo.updateProvisioningRecord(privySub, (current): ProvisioningRecord => ({
+    await this.markProvisioningCompleted(
       privySub,
-      status: "completed",
-      idempotencyKey,
-      idempotencyCreatedAt,
+      { address: authoritativeAddress, walletId: authoritativeWalletId },
       externalId,
-      walletId: authoritativeWalletId,
-      stellarAddress: authoritativeAddress,
-      attempts: current?.attempts ?? 1,
-      createdAt: current?.createdAt || nowIso,
-      updatedAt: new Date().toISOString(),
-      lastAttemptAt: current?.lastAttemptAt || nowIso,
-      lastErrorCode: null,
-      lastErrorMessage: null,
-    }));
+      operationId
+    );
 
     return {
       address: authoritativeAddress,
@@ -896,7 +802,6 @@ export class AuthService {
     stellarAddress?: string;
     email?: string;
     displayName?: string;
-    disableAutoProvision?: boolean;
   }) {
     if (!this.config.privyAppId) {
       throw new AppError(
@@ -935,7 +840,6 @@ export class AuthService {
         privySub,
         appId: privyAppId,
         appSecret: privyAppSecret,
-        disableAutoProvision: params.disableAutoProvision,
       });
 
       const authoritativeWallet = resolvedWallet.address;
@@ -1160,6 +1064,20 @@ export class AuthService {
 
       verifyChallengeDomainAndSignature(challenge);
 
+      if (this.repo.consumeChallengeAndLinkWallet) {
+        const { user: updatedUser, linkedWallet } = await this.repo.consumeChallengeAndLinkWallet({
+          challengeId,
+          userId: user.id,
+          address,
+          nowIso,
+          consumeToken: `ct-${crypto.randomUUID()}`,
+          walletId: `wal-ext-${crypto.randomUUID()}`,
+          verifyFn: verifyChallengeDomainAndSignature,
+        });
+        const wallet = await this.getWalletSnapshot(updatedUser);
+        return { user: updatedUser, wallet, linkedWallet };
+      }
+
       // Verify global uniqueness BEFORE consuming the valid challenge so a failed uniqueness check never burns it
       const existingOwner = await this.repo.findUserByWalletAddress(address);
       if (existingOwner) {
@@ -1222,6 +1140,18 @@ export class AuthService {
     }
 
     return this.operationLock.withLock(`user:${caller.id}`, async () => {
+      const nowIso = new Date().toISOString();
+
+      if (this.repo.unlinkExternalWalletIfUnused) {
+        const { user: updatedUser, unlinkedWallet } = await this.repo.unlinkExternalWalletIfUnused({
+          userId: caller.id,
+          walletId: cleanWalletId,
+          nowIso,
+        });
+        const wallet = await this.getWalletSnapshot(updatedUser);
+        return { user: updatedUser, wallet, unlinkedWallet };
+      }
+
       const freshUser = (await this.repo.findUserById(caller.id)) ?? caller;
       const normalized = normalizeUserWallets(freshUser);
 
@@ -1257,7 +1187,6 @@ export class AuthService {
         }
       }
 
-      const nowIso = new Date().toISOString();
       const { user: updatedUser, unlinkedWallet } = await this.repo.unlinkExternalWalletFromUser({
         userId: normalized.id,
         walletId: cleanWalletId,

@@ -136,17 +136,25 @@ export interface UserRecord {
   lastLoginAt: string;
 }
 
-export type ProvisioningStatus = "pending" | "ambiguous" | "completed" | "failed";
+export type ProvisioningStatus =
+  | "pending"
+  | "submitted"
+  | "completed"
+  | "ambiguous"
+  | "failed"
+  | "manual_review";
 
 export interface ProvisioningRecord {
   privySub: string;
   status: ProvisioningStatus;
+  operationId?: string;
   idempotencyKey: string;
   idempotencyCreatedAt: string;
   externalId: string;
   walletId?: string | null;
   stellarAddress?: string | null;
   attempts: number;
+  leaseExpiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
   lastAttemptAt?: string | null;
@@ -166,6 +174,7 @@ export interface WalletChallengeRecord {
   createdAt: string;
   expiresAt: string;
   consumedAt?: string | null;
+  consumeToken?: string | null;
 }
 
 export interface SessionRecord {
@@ -175,16 +184,6 @@ export interface SessionRecord {
   isSandbox: boolean;
   createdAt: string;
   expiresAt: string;
-}
-
-export interface OtpRecord {
-  email: string;
-  codeHash: string;
-  salt: string;
-  expiresAt: number;
-  attempts: number;
-  maxAttempts: number;
-  createdAt: number;
 }
 
 export class AppError extends Error {

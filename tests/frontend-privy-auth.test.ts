@@ -8,7 +8,7 @@ import http from "http";
 import { Keypair } from "@stellar/stellar-sdk";
 import { createBackendApp } from "../backend/src/index";
 import { getRuntimeConfig } from "../backend/src/config/runtime.config";
-import { OtpDeliveryProvider, SANDBOX_PERSONAS } from "../backend/src/services/auth.service";
+import { SANDBOX_PERSONAS } from "../backend/src/services/auth.service";
 import {
   TrustFlowAuthController,
   createMemoryAuthStorage,
@@ -17,20 +17,6 @@ import {
   type PrivyUserLike,
 } from "../src/lib/auth/privyLifecycle";
 import type { WalletAccount } from "../src/lib/stellar/wallet";
-import {
-  EXPECTED_TEST_PRIVY_USER_ID,
-  EXPECTED_TEST_PUBLIC_KEY_HEX,
-  EXPECTED_TEST_STELLAR_ADDRESS,
-  EXPECTED_TEST_WALLET_ID,
-  TEST_HASH_HEX,
-  TEST_HASH_LABEL,
-  bytesToHex,
-  executeNonBroadcastSigningTest,
-  getTestHashBytes,
-  sanitizeSigningError,
-  validateTestSigningEligibility,
-  verifyRawHashEd25519Signature,
-} from "../src/lib/auth/privySigningTest";
 
 function base64UrlEncode(input: Buffer | string): string {
   const buf = typeof input === "string" ? Buffer.from(input, "utf-8") : input;
@@ -93,9 +79,6 @@ async function startStep2TestServer(options: {
   privyAppId?: string;
   privyAppSecret?: string;
   privyVerificationKey?: string | null;
-  googleClientId?: string | null;
-  googlePublicJwk?: Record<string, unknown> | null;
-  otpDelivery?: OtpDeliveryProvider;
   allowDevSandbox?: boolean;
   onCreatePrivyWallet?: (privySub: string) => string | undefined;
 }) {
@@ -109,13 +92,6 @@ async function startStep2TestServer(options: {
   const backendFetch: typeof fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method || (typeof input !== "string" && !(input instanceof URL) ? input.method : "GET") || "GET").toUpperCase();
-
-    if (url.startsWith("https://www.googleapis.com/oauth2/v3/certs") && options.googlePublicJwk) {
-      return new Response(JSON.stringify({ keys: [options.googlePublicJwk] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
 
     if (url.startsWith("https://api.privy.io/v1/users/")) {
       privyApiLookupCount += 1;
@@ -206,11 +182,9 @@ async function startStep2TestServer(options: {
   cfg.auth.privyAppId = privyAppId;
   cfg.auth.privyAppSecret = privyAppSecret;
   cfg.auth.privyVerificationKey = options.privyVerificationKey ?? null;
-  cfg.auth.googleClientId = options.googleClientId ?? null;
 
   const backend = createBackendApp({
     config: cfg,
-    otpDelivery: options.otpDelivery,
     fetchFn: backendFetch,
   });
 
@@ -954,22 +928,10 @@ describe("TrustFlow Step 2: Frontend Auth Lifecycle & Embedded Stellar Wallet Re
     activeClosers.push(srv.close);
 
     const observed = createObservedFetch({});
-    const storage = createMemoryAuthStorage();
     const token = signEs256Jwt(
       { iss: "privy.io", sub: privySub, aud: srv.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
       ecPrivateKeyPem
     );
-
-    const controller = new TrustFlowAuthController({
-      isPrivyConfigured: true,
-      disableAutoWalletProvision: true,
-      isProduction: false,
-      fetchFn: observed.fetchFn,
-      storage,
-      apiBaseUrl: srv.baseUrl,
-      hydrationWaitMs: 60,
-      hydrationPollMs: 15,
-    });
 
     const externalOnlyUser: PrivyUserLike = {
       id: privySub,
@@ -984,29 +946,7 @@ describe("TrustFlow Step 2: Frontend Auth Lifecycle & Embedded Stellar Wallet Re
       ],
     };
 
-    controller.setRuntimeActions({
-      getAccessToken: async () => token,
-      refreshUser: async () => externalOnlyUser,
-    });
-
-    await controller.initSession();
-    controller.updatePrivySnapshot({
-      ready: true,
-      authenticated: true,
-      user: externalOnlyUser,
-    });
-
-    await new Promise((r) => setTimeout(r, 150));
-
-    const state = controller.getState();
-    assert.strictEqual(srv.getPrivyWalletCreateCount(), 0);
-    assert.strictEqual(observed.privySyncBodies.length, 0, "Must never call privy-sync with only an external wallet when auto-provision is disabled");
-    assert.strictEqual(state.stage, "sync_failed");
-    assert.strictEqual(state.isAuthenticated, false);
-    assert.strictEqual(state.syncError?.code, "NO_EMBEDDED_STELLAR_WALLET");
-    assert.strictEqual(storage.getItem("trustflow_auth_token"), null);
-
-    // Even when auto-provisioning is enabled on server, Freighter address is NEVER accepted as the embedded wallet
+    // Freighter external wallet address is NEVER accepted as the embedded wallet; backend provisions embedded wallet
     const autoProvisionController = new TrustFlowAuthController({
       isPrivyConfigured: true,
       fetchFn: observed.fetchFn,
@@ -1217,93 +1157,34 @@ describe("TrustFlow Step 2: Frontend Auth Lifecycle & Embedded Stellar Wallet Re
     assert.strictEqual(protectedRes.status, 401);
   });
 
-  it("Test J: Existing standalone Email OTP, Google ID token, and Development Sandbox authentication remain intact", async () => {
-    const sentCodes: Array<{ email: string; code: string }> = [];
-    const rsaKeys = crypto.generateKeyPairSync("rsa", {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: "spki", format: "pem" },
-      privateKeyEncoding: { type: "pkcs8", format: "pem" },
-    });
-    const publicJwk = crypto.createPublicKey(rsaKeys.publicKey).export({ format: "jwk" }) as Record<
-      string,
-      unknown
-    >;
-    publicJwk.kid = "google-test-kid-1";
-    publicJwk.alg = "RS256";
-    publicJwk.use = "sig";
-
+  it("Test J: Development Sandbox authentication works while legacy unauthenticated OTP/Google fail closed without Privy", async () => {
     const srv = await startStep2TestServer({
       tempDir,
-      googleClientId: "trustflow-google-client-id",
-      googlePublicJwk: publicJwk,
       allowDevSandbox: true,
-      otpDelivery: {
-        isConfigured: () => true,
-        async sendOtp(email, code) {
-          sentCodes.push({ email, code });
-        },
-      },
     });
     activeClosers.push(srv.close);
 
-    // 1. Standalone Email OTP
-    const otpController = new TrustFlowAuthController({
+    // 1. Without Privy configured, Email OTP and Google login fail closed
+    const unconfiguredController = new TrustFlowAuthController({
       isPrivyConfigured: false,
       storage: createMemoryAuthStorage(),
       apiBaseUrl: srv.baseUrl,
     });
-    await otpController.initSession();
-    assert.strictEqual(otpController.getState().capabilities.emailOtpConfigured, true);
-    assert.strictEqual(otpController.getState().capabilities.googleConfigured, true);
+    await unconfiguredController.initSession();
+    assert.strictEqual(unconfiguredController.getState().capabilities.devSandboxEnabled, true);
+    await assert.rejects(() => unconfiguredController.sendOtpCode("user@example.com"), /Privy authentication is required/i);
+    await assert.rejects(() => unconfiguredController.verifyOtpCode("user@example.com", "123456"), /Privy authentication is required/i);
+    await assert.rejects(() => unconfiguredController.loginWithGoogle(), /Privy authentication is required/i);
 
-    await otpController.sendOtpCode("standalone@example.com");
-    assert.strictEqual(sentCodes.length, 1);
-    await otpController.verifyOtpCode("standalone@example.com", sentCodes[0].code);
-    assert.strictEqual(otpController.getState().isAuthenticated, true);
-    assert.strictEqual(otpController.getState().user?.provider, "email_otp");
-    assert.strictEqual(otpController.getState().user?.email, "standalone@example.com");
-    await otpController.logout();
-
-    // 2. Standalone Google ID token
-    const googleController = new TrustFlowAuthController({
-      isPrivyConfigured: false,
-      storage: createMemoryAuthStorage(),
-      apiBaseUrl: srv.baseUrl,
-    });
-    await googleController.initSession();
-    const googleIdToken = signRsaJwt(
-      {
-        iss: "https://accounts.google.com",
-        aud: "trustflow-google-client-id",
-        sub: "google-sub-123",
-        email: "google.direct@example.com",
-        email_verified: true,
-        name: "Direct Google",
-        exp: Math.floor(Date.now() / 1000) + 600,
-      },
-      rsaKeys.privateKey
-    );
-    await googleController.loginWithGoogle(googleIdToken);
-    assert.strictEqual(googleController.getState().isAuthenticated, true);
-    assert.strictEqual(googleController.getState().user?.provider, "google");
-    assert.strictEqual(googleController.getState().user?.email, "google.direct@example.com");
-    await googleController.logout();
-
-    // 3. Development Sandbox
-    const sandboxController = new TrustFlowAuthController({
-      isPrivyConfigured: false,
-      storage: createMemoryAuthStorage(),
-      apiBaseUrl: srv.baseUrl,
-    });
-    await sandboxController.initSession();
-    await sandboxController.enterSandbox("alice");
-    assert.strictEqual(sandboxController.getState().isAuthenticated, true);
-    assert.strictEqual(sandboxController.getState().user?.provider, "dev_sandbox");
-    assert.strictEqual(sandboxController.getState().user?.isSandbox, true);
-    assert.ok(sandboxController.getState().user?.stellarAddress);
+    // 2. Development Sandbox remains functional in non-production
+    await unconfiguredController.enterSandbox("alice");
+    assert.strictEqual(unconfiguredController.getState().isAuthenticated, true);
+    assert.strictEqual(unconfiguredController.getState().user?.provider, "dev_sandbox");
+    assert.strictEqual(unconfiguredController.getState().user?.isSandbox, true);
+    assert.ok(unconfiguredController.getState().user?.stellarAddress);
   });
 
-  it("Test K (Phase 2.2A): Alice/Bob/Charlie demo switching works cleanly without invoking Privy wallet creation", async () => {
+  it("Test K: Alice/Bob/Charlie demo switching works cleanly without invoking Privy wallet creation", async () => {
     const srv = await startStep2TestServer({
       tempDir,
       allowDevSandbox: true,
@@ -1313,7 +1194,6 @@ describe("TrustFlow Step 2: Frontend Auth Lifecycle & Embedded Stellar Wallet Re
     const controller = new TrustFlowAuthController({
       isPrivyConfigured: true,
       defaultDevSandboxEnabled: true,
-      disableAutoWalletProvision: true,
       isProduction: false,
       storage: createMemoryAuthStorage(),
       apiBaseUrl: srv.baseUrl,
@@ -1354,429 +1234,5 @@ describe("TrustFlow Step 2: Frontend Auth Lifecycle & Embedded Stellar Wallet Re
     }
 
     assert.strictEqual(srv.getPrivyWalletCreateCount(), 0);
-  });
-
-  it("Test L (Phase 2.2A): Privy Email OTP completes with test guard active, preserves Privy identity, and skips wallet creation", async () => {
-    const privySub = "did:privy:phase22a-test-user";
-    const srv = await startStep2TestServer({
-      tempDir,
-      privyUsers: new Map([
-        [
-          privySub,
-          {
-            id: privySub,
-            linked_accounts: [{ type: "email", address: "phase22a.test@example.com", verified_at: 1760000000 }],
-          },
-        ],
-      ]),
-      privyVerificationKey: ecPublicKeyPem,
-    });
-    activeClosers.push(srv.close);
-
-    const token = signEs256Jwt(
-      { iss: "privy.io", sub: privySub, aud: srv.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-      ecPrivateKeyPem
-    );
-
-    const observed = createObservedFetch({});
-    const controller = new TrustFlowAuthController({
-      isPrivyConfigured: true,
-      disableAutoWalletProvision: true,
-      isProduction: false,
-      fetchFn: observed.fetchFn,
-      storage: createMemoryAuthStorage(),
-      apiBaseUrl: srv.baseUrl,
-      hydrationWaitMs: 60,
-      hydrationPollMs: 15,
-    });
-
-    let refreshUserCalls = 0;
-    let emailOtpVerified = false;
-    const privyUserObj: PrivyUserLike = {
-      id: privySub,
-      linkedAccounts: [{ type: "email", address: "phase22a.test@example.com" }],
-    };
-
-    controller.setRuntimeActions({
-      adapter: {
-        sendEmailCode: async () => {},
-        verifyEmailCode: async () => {
-          emailOtpVerified = true;
-          controller.updatePrivySnapshot({
-            ready: true,
-            authenticated: true,
-            user: privyUserObj,
-          });
-        },
-        loginWithOAuth: async () => {},
-        disconnect: async () => {},
-      },
-      getAccessToken: async () => token,
-      refreshUser: async () => {
-        refreshUserCalls += 1;
-        return privyUserObj;
-      },
-    });
-
-    await controller.initSession();
-    controller.updatePrivySnapshot({ ready: true, authenticated: false, user: null });
-
-    await controller.sendOtpCode("phase22a.test@example.com");
-    await assert.rejects(
-      () => controller.verifyOtpCode("phase22a.test@example.com", "123456"),
-      /Privy Wallet Test Mode is active/i
-    );
-
-    assert.strictEqual(emailOtpVerified, true);
-    assert.strictEqual(controller.isAutoWalletProvisionDisabled(), true);
-    assert.strictEqual(srv.getPrivyWalletCreateCount(), 0);
-    assert.ok(refreshUserCalls >= 1);
-    assert.strictEqual(observed.privySyncBodies.length, 0);
-
-    const state = controller.getState();
-    assert.strictEqual(state.autoWalletProvisionDisabled, true);
-    assert.strictEqual(state.stage, "sync_failed");
-    assert.strictEqual(state.activePrivySub, privySub);
-    assert.strictEqual(state.syncError?.code, "NO_EMBEDDED_STELLAR_WALLET");
-    assert.strictEqual(state.syncError?.privySub, privySub);
-    assert.strictEqual(state.user, null);
-  });
-
-  it("Test M (Phase 2.2A): Repeated auth updates, retries, and explicit allowWalletProvision cannot bypass test guard", async () => {
-    const privySub = "did:privy:phase22a-no-bypass";
-    const srv = await startStep2TestServer({
-      tempDir,
-      privyUsers: new Map(),
-      privyVerificationKey: ecPublicKeyPem,
-    });
-    activeClosers.push(srv.close);
-
-    const token = signEs256Jwt(
-      { iss: "privy.io", sub: privySub, aud: srv.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-      ecPrivateKeyPem
-    );
-
-    const controller = new TrustFlowAuthController({
-      isPrivyConfigured: true,
-      disableAutoWalletProvision: true,
-      isProduction: false,
-      storage: createMemoryAuthStorage(),
-      apiBaseUrl: srv.baseUrl,
-      hydrationWaitMs: 50,
-      hydrationPollMs: 15,
-    });
-
-    const privyUserObj: PrivyUserLike = {
-      id: privySub,
-      linkedAccounts: [{ type: "email", address: "nobypass@example.com" }],
-    };
-
-    controller.setRuntimeActions({
-      getAccessToken: async () => token,
-      refreshUser: async () => privyUserObj,
-    });
-
-    await controller.initSession();
-
-    // Repeated snapshot updates and adapter auth signals
-    for (let i = 0; i < 4; i++) {
-      controller.updatePrivySnapshot({
-        ready: true,
-        authenticated: true,
-        user: { ...privyUserObj },
-      });
-      controller.handleAdapterAuthSignal({ authenticated: true, address: null });
-    }
-    await new Promise((r) => setTimeout(r, 90));
-
-    assert.strictEqual(srv.getPrivyWalletCreateCount(), 0);
-    assert.strictEqual(controller.getState().activePrivySub, privySub);
-
-    // Explicit syncPrivySession({ allowWalletProvision: true }) and retryPrivySync() must still be blocked
-    await assert.rejects(
-      () => controller.syncPrivySession({ allowWalletProvision: true }),
-      /Privy Wallet Test Mode is active/i
-    );
-    await assert.rejects(
-      () => controller.retryPrivySync(),
-      /Privy Wallet Test Mode is active/i
-    );
-    assert.strictEqual(srv.getPrivyWalletCreateCount(), 0);
-  });
-
-  it("Test N (Phase 2.2A): Production safety prevents test guard activation and preserves normal server wallet provisioning", async () => {
-    const newWalletAddr = Keypair.random().publicKey();
-    const privySub = "did:privy:prod-safety-user";
-
-    const privyUsers = new Map<string, Record<string, unknown>>([
-      [
-        privySub,
-        {
-          id: privySub,
-          linked_accounts: [
-            { type: "email", address: "prod.safe@example.com", verified_at: 1760000000 },
-          ],
-        },
-      ],
-    ]);
-
-    const srv = await startStep2TestServer({
-      tempDir,
-      privyUsers,
-      privyVerificationKey: ecPublicKeyPem,
-      onCreatePrivyWallet: () => newWalletAddr,
-    });
-    activeClosers.push(srv.close);
-
-    const token = signEs256Jwt(
-      { iss: "privy.io", sub: privySub, aud: srv.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-      ecPrivateKeyPem
-    );
-
-    // Even if disableAutoWalletProvision: true is passed, isProduction: true MUST refuse to enable the guard
-    const controller = new TrustFlowAuthController({
-      isPrivyConfigured: true,
-      disableAutoWalletProvision: true,
-      isProduction: true,
-      storage: createMemoryAuthStorage(),
-      apiBaseUrl: srv.baseUrl,
-      hydrationWaitMs: 50,
-      hydrationPollMs: 15,
-    });
-
-    assert.strictEqual(controller.isAutoWalletProvisionDisabled(), false);
-    assert.strictEqual(controller.getState().autoWalletProvisionDisabled, false);
-
-    controller.setRuntimeActions({
-      getAccessToken: async () => token,
-      refreshUser: async () => ({ id: privySub, linkedAccounts: [] }),
-    });
-
-    await controller.initSession();
-    controller.updatePrivySnapshot({
-      ready: true,
-      authenticated: true,
-      user: { id: privySub, linkedAccounts: [] },
-    });
-    await new Promise((r) => setTimeout(r, 120));
-
-    assert.strictEqual(srv.getPrivyWalletCreateCount(), 1);
-    assert.strictEqual(controller.getState().stage, "authenticated");
-    assert.strictEqual(controller.getState().user?.stellarAddress, newWalletAddr);
-  });
-
-  it("Test O (Phase 2.2A Step 6): Dev signing test eligibility enforces production lock and exact test identity/wallet", () => {
-    const validUser: PrivyUserLike = {
-      id: EXPECTED_TEST_PRIVY_USER_ID,
-      linkedAccounts: [
-        {
-          id: EXPECTED_TEST_WALLET_ID,
-          type: "wallet",
-          chainType: "stellar",
-          address: EXPECTED_TEST_STELLAR_ADDRESS,
-          walletClientType: "privy",
-          connectorType: "embedded",
-          recoveryMethod: "privy-v2",
-          userCanSign: true,
-          imported: false,
-          publicKey: EXPECTED_TEST_PUBLIC_KEY_HEX,
-        },
-      ],
-    };
-
-    const ok = validateTestSigningEligibility({
-      isProd: false,
-      viteWalletTestMode: true,
-      controllerTestMode: true,
-      privyReady: true,
-      privyAuthenticated: true,
-      privyUser: validUser,
-    });
-    assert.strictEqual(ok.eligible, true);
-    if (ok.eligible) {
-      assert.strictEqual(ok.walletId, EXPECTED_TEST_WALLET_ID);
-      assert.strictEqual(ok.address, EXPECTED_TEST_STELLAR_ADDRESS);
-    }
-
-    // Blocked in production even if everything else matches
-    assert.strictEqual(
-      validateTestSigningEligibility({
-        isProd: true,
-        viteWalletTestMode: true,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: validUser,
-      }).eligible,
-      false
-    );
-
-    // Blocked when test mode flag is false
-    assert.strictEqual(
-      validateTestSigningEligibility({
-        isProd: false,
-        viteWalletTestMode: false,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: validUser,
-      }).eligible,
-      false
-    );
-
-    // Blocked for any other Privy user
-    assert.strictEqual(
-      validateTestSigningEligibility({
-        isProd: false,
-        viteWalletTestMode: true,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: { ...validUser, id: "did:privy:someone-else" },
-      }).eligible,
-      false
-    );
-
-    // Blocked for mismatched wallet ID
-    assert.strictEqual(
-      validateTestSigningEligibility({
-        isProd: false,
-        viteWalletTestMode: true,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: {
-          id: EXPECTED_TEST_PRIVY_USER_ID,
-          linkedAccounts: [
-            {
-              ...(validUser.linkedAccounts![0] as Record<string, unknown>),
-              id: "other-wallet-id",
-            },
-          ],
-        },
-      }).eligible,
-      false
-    );
-  });
-
-  it("Test P (Phase 2.2A Step 6): Local Ed25519 signature verification validates genuine 32-byte hash signatures and rejects invalid ones", () => {
-    const hashBytes = getTestHashBytes();
-    assert.strictEqual(hashBytes.length, 32);
-    const expectedSha = crypto.createHash("sha256").update(TEST_HASH_LABEL, "utf8").digest();
-    assert.strictEqual(bytesToHex(hashBytes), expectedSha.toString("hex"));
-
-    const kp = Keypair.random();
-    const validSig = kp.sign(hashBytes);
-    const validSigHex = `0x${Buffer.from(validSig).toString("hex")}`;
-
-    const pass = verifyRawHashEd25519Signature({
-      signatureHex: validSigHex,
-      expectedAddress: kp.publicKey(),
-      hashBytes,
-    });
-    assert.strictEqual(pass.signatureValid, true);
-    assert.strictEqual(pass.verifiedPublicKey, kp.publicKey());
-    assert.strictEqual(pass.signatureByteLength, 64);
-
-    // Wrong public key fails
-    const otherKp = Keypair.random();
-    const wrongKey = verifyRawHashEd25519Signature({
-      signatureHex: validSigHex,
-      expectedAddress: otherKp.publicKey(),
-      hashBytes,
-    });
-    assert.strictEqual(wrongKey.signatureValid, false);
-
-    // Tampered signature byte fails
-    const tamperedSig = Buffer.from(validSig);
-    tamperedSig[0] ^= 0xff;
-    const tampered = verifyRawHashEd25519Signature({
-      signatureHex: `0x${tamperedSig.toString("hex")}`,
-      expectedAddress: kp.publicKey(),
-      hashBytes,
-    });
-    assert.strictEqual(tampered.signatureValid, false);
-
-    // Missing 0x prefix / wrong length fails
-    const badFormat = verifyRawHashEd25519Signature({
-      signatureHex: Buffer.from(validSig).toString("hex"),
-      expectedAddress: kp.publicKey(),
-      hashBytes,
-    });
-    assert.strictEqual(badFormat.signatureValid, false);
-  });
-
-  it("Test Q (Phase 2.2A Step 6): executeNonBroadcastSigningTest invokes signRawHash with expected args, fails closed on mismatch, and sanitizes errors", async () => {
-    const validUser: PrivyUserLike = {
-      id: EXPECTED_TEST_PRIVY_USER_ID,
-      linkedAccounts: [
-        {
-          id: EXPECTED_TEST_WALLET_ID,
-          type: "wallet",
-          chainType: "stellar",
-          address: EXPECTED_TEST_STELLAR_ADDRESS,
-          walletClientType: "privy",
-          connectorType: "embedded",
-          recoveryMethod: "privy-v2",
-          userCanSign: true,
-          imported: false,
-          publicKey: EXPECTED_TEST_PUBLIC_KEY_HEX,
-        },
-      ],
-    };
-
-    const calls: Array<{ address: string; chainType: string; hash: string }> = [];
-    const fakeSigForExpectedKey = `0x${"ab".repeat(64)}` as const;
-
-    // Resolving a non-matching signature must report signingSucceeded: true AND localVerificationPassed: false
-    const mismatchRes = await executeNonBroadcastSigningTest({
-      eligibilityInput: {
-        isProd: false,
-        viteWalletTestMode: true,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: validUser,
-      },
-      signRawHash: async (input) => {
-        calls.push(input);
-        return { signature: fakeSigForExpectedKey };
-      },
-    });
-
-    assert.strictEqual(calls.length, 1);
-    assert.deepStrictEqual(calls[0], {
-      address: EXPECTED_TEST_STELLAR_ADDRESS,
-      chainType: "stellar",
-      hash: TEST_HASH_HEX,
-    });
-    assert.strictEqual(mismatchRes.signingSucceeded, true);
-    assert.strictEqual(mismatchRes.localVerificationPassed, false);
-    assert.match(mismatchRes.error || "", /failed local cryptographic verification/i);
-
-    // Error sanitization removes Bearer tokens and JWTs
-    const errRes = await executeNonBroadcastSigningTest({
-      eligibilityInput: {
-        isProd: false,
-        viteWalletTestMode: true,
-        controllerTestMode: true,
-        privyReady: true,
-        privyAuthenticated: true,
-        privyUser: validUser,
-      },
-      signRawHash: async () => {
-        throw new Error(
-          "Privy error with Bearer secret-token-123 and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signaturepart"
-        );
-      },
-    });
-    assert.strictEqual(errRes.signingSucceeded, false);
-    assert.strictEqual(errRes.localVerificationPassed, false);
-    assert.ok(!errRes.error?.includes("secret-token-123"));
-    assert.ok(!errRes.error?.includes("eyJhbGci"));
-    assert.strictEqual(
-      sanitizeSigningError("Bearer abc.def"),
-      "Bearer [redacted]"
-    );
   });
 });

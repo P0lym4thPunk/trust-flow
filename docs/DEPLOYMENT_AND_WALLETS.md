@@ -29,7 +29,6 @@ External Stellar wallet linking uses human-readable SEP-53 ownership messages bo
 | `APP_ORIGIN` | Canonical `https://` (or local `http://`) origin whose hostname + port forms the SEP-53 challenge domain | **Required in production** (`NODE_ENV=production`). Missing or invalid origins fail closed (`500`). |
 | `TRUSTED_ORIGINS` | Optional comma-separated list of additional trusted origins validated at startup | Strictly parsed via URL validation; invalid entries fail configuration checks. |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional Reown/WalletConnect project ID enabling QR/mobile WalletConnect pairing in `WalletPickerModal` | Disabled cleanly in UI with explicit setup message if unset. |
-| `VITE_PRIVY_WALLET_TEST_MODE` | Dev-only signing harness guard (`DevPrivySigningTestPanel`) | Build-time stripped from production `dist/assets/` via Vite build plugin; never exposed in production. |
 
 ---
 
@@ -43,7 +42,7 @@ External Stellar wallet linking uses human-readable SEP-53 ownership messages bo
 | --- | --- | --- | --- | --- | --- | --- |
 | **Freighter / Varial** (`varial`) | Yes | Yes | Yes | Yes | Yes | SDK + unit tested (`VarialModule`). Legacy `freighter` provider records formatted cleanly. Live extension prompt not run in automated CI. |
 | **xBull** (`xbull`) | Yes | Yes | Yes | No (`-3`) | Yes | SDK + unit tested (`xBullModule`). `getNetwork()` rejects `-3`; SEP-53 `signMessage` supported in SDK. Live extension test pending. |
-| **LOBSTR** (`lobstr`) | Yes | Yes | Yes (caveat) | No (`-3`) | Yes | SDK + unit tested (`LobstrModule`). **Caveat:** `signMessage` in SWK v2.8.0 ignores `address`/`networkPassphrase` opts and signs using the active LOBSTR extension account. Live test pending. |
+| **LOBSTR** (`lobstr`) | Yes | Yes | Yes (guarded) | No (`-3`) | Yes | SDK + unit tested (`LobstrModule`). **Mitigation:** SWK v2.8.0 `signMessage` ignores `address`/`networkPassphrase` opts, so TrustFlow fails closed unless returned `signerAddress` matches and the SEP-53 Ed25519 signature verifies against the selected account. Live extension test pending. |
 | **Hana** (`hana`) | Yes | Yes | Yes | No (`-3`) | Yes | SDK + unit tested (`HanaModule`). `getNetwork()` rejects `-3`. Live extension test pending. |
 | **Scopuly** (`scopuly`) | Yes | Yes | Yes | Yes | Yes | SDK + unit tested (`ScopulyModule`). Live extension test pending. |
 | **Klever** (`klever`) | Yes | Yes | Yes | Yes | Yes | SDK + unit tested (`KleverModule`). Live extension test pending. |

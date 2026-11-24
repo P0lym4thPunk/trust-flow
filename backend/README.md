@@ -12,7 +12,7 @@ This directory (`/backend`) constitutes the isolated, modular backend layer for 
 │   • Conversational Workspace (AI Agreement Builder & Checker UI)       │
 │   • Agreement Detail Room (State Timeline, Deliverable Submissions)   │
 │   • Agreement List & Filtering (Status, Roles: Payer/Recipient/Review) │
-│   • Wallet Connection / Session (Pollar / Privy / Freighter)           │
+│   • Auth & Wallets (Privy SDK + SWK v2.8.0 External Stellar Wallets)  │
 └─────────────────────────────────▲──┬───────────────────────────────────┘
                                   │  │ HTTP REST / JSON
                                   │  ▼
@@ -22,29 +22,30 @@ This directory (`/backend`) constitutes the isolated, modular backend layer for 
 │   [Routes & Controllers]                                               │
 │     ├── /api/agreements  (CRUD, Acceptance, Status Sync)               │
 │     ├── /api/ai          (Prompt -> Schema, Drafting, Term Audit)      │
-│     ├── /api/escrow      (Prepare Escrow, Funding Verification, Tx)   │
-│     └── /api/user        (Profiles, Sessions, Public Key Association)  │
+│     ├── /api/escrow      (501 Boundary in Phase 2; Horizon Tx Verify)  │
+│     └── /api/auth        (Privy Sync, Sessions, SEP-53 Wallet Linking) │
 │                                                                        │
 │   [Domain Services]                                                    │
 │     ├── AgreementService (Business Logic, Validation, State Machine)   │
-│     └── AiService        (Gemini 3.8 Flash + Safety & Fallback Engine) │
+│     ├── AuthService      (Privy JWT + Wallet Provisioning, SEP-53)     │
+│     └── AiService        (Gemini 3.8 Flash + Fallback Rules Engine)    │
 │                                                                        │
 │   [Integration Adapters]                                               │
-│     ├── TrustlessWorkAdapter (Trustless Work Escrow V1 Interface)      │
-│     ├── PollarAdapter        (Pollar / Privy Session & Signer Proxy)   │
-│     └── StellarRpcAdapter    (Horizon & Soroban RPC Verification)      │
+│     ├── TrustlessWorkAdapter (Phase 3 Stub — Returns 501 in Phase 2)   │
+│     ├── PrivyClientService   (Server-Side Privy User & Wallet Client)  │
+│     └── StellarRpcAdapter    (Horizon Verification + Soroban Boundary) │
 └───────────────▲─────────────────▲────────────────────────▲─────────────┘
                 │                 │                        │
                 ▼                 ▼                        ▼
 ┌───────────────────────┐ ┌───────────────┐ ┌────────────────────────────┐
 │   OFF-CHAIN STORAGE   │ │   AI ENGINE   │ │   ON-CHAIN / ESCROW RAILS  │
-│ (PostgreSQL / Supabase│ │ Google Gemini │ │                            │
-│    + Local JSON Demo) │ │   via @genai  │ │ • Trustless Work Escrow V1 │
+│ (Single-Process JSON  │ │ Google Gemini │ │                            │
+│    Store in DATA_DIR) │ │   via @genai  │ │ • Phase 3: Trustless Work  │
 │                       │ │               │ │ • Stellar Testnet Horizon  │
-│ • User Profiles       │ │ • Term Parse  │ │ • Soroban Smart Contracts  │
-│ • Draft Agreements    │ │ • Clarity     │ │ • Real Asset Locking       │
-│ • Activity History    │ │   Audit       │ │ • Authoritative Balances   │
-│ • Deliverable Evidence│ │               │ │ • On-Chain Settlement      │
+│ • User Profiles       │ │ • Term Parse  │ │ • Ed25519 SEP-53 Ownership │
+│ • Draft Agreements    │ │ • Clarity     │ │ • Future Asset Locking     │
+│ • Activity History    │ │   Audit       │ │                            │
+│ • Wallet Challenges   │ │               │ │                            │
 └───────────────────────┘ └───────────────┘ └────────────────────────────┘
 ```
 
@@ -97,10 +98,9 @@ This directory (`/backend`) constitutes the isolated, modular backend layer for 
 - **Status:** **DO NOT IMPORT**. Kept out of runtime dependencies until documentation or repository link is provided.
 
 ### Checklist B: Pollar / Privy Credentials
-- **Provider Identity:** Pollar (`pollar.xyz` / `@pollar/core`) with `@pollar/privy-server-adapter`.
-- **Backend Credentials:** `PRIVY_APP_SECRET` and `POLLAR_API_KEY` (MUST NEVER be exposed to frontend).
-- **Frontend Safe:** `PRIVY_APP_ID` / `POLLAR_APP_ID` for rendering the login modal.
-- **Auth Flow:** Email/password or social login -> Privy derives or manages embedded keypair -> backend signs or proxies Stellar transactions without exposing user seed phrases.
+- **Frontend Integration:** `@pollar/privy-adapter` (`PrivyAdapterProvider`) wrapping `@privy-io/react-auth` (`VITE_PRIVY_APP_ID`).
+- **Backend Credentials:** `PRIVY_APP_ID` and `PRIVY_APP_SECRET` (and optional `PRIVY_VERIFICATION_KEY`) used by `JwtVerifierService` and `PrivyClientService` (MUST NEVER be exposed to frontend).
+- **Auth Flow:** Email OTP or Google OAuth via Privy -> embedded Stellar wallet provisioned/verified server-side -> TrustFlow opaque Bearer session issued cleanly without exposing seed phrases.
 
 ### Checklist C: Trustless Work V1 Testnet Integration
 - **Engine Identity:** Trustless Work (`trustlesswork.com`, `@trustless-work/escrow`, `trustlesswork-smart-contract-stellar`).

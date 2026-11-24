@@ -66,11 +66,8 @@ export interface AuthenticatedWallet {
 }
 
 export interface AuthCapabilities {
-  emailOtpConfigured: boolean;
-  googleConfigured: boolean;
   privyConfigured: boolean;
   devSandboxEnabled: boolean;
-  legacyAuthDisabled?: boolean;
 }
 
 export interface AuthSyncError {
@@ -135,8 +132,6 @@ export interface AuthControllerState {
   retrievedPrivyWalletAddress: string | null;
   privyLinkingBusy: boolean;
   privyLinkingError: string | null;
-  // TEMPORARY PHASE 2.2A TEST GUARD
-  autoWalletProvisionDisabled: boolean;
 }
 
 export interface AuthControllerOptions {
@@ -147,8 +142,6 @@ export interface AuthControllerOptions {
   apiBaseUrl?: string;
   hydrationWaitMs?: number;
   hydrationPollMs?: number;
-  // TEMPORARY PHASE 2.2A TEST GUARD: Disables automatic Stellar wallet creation in dev only
-  disableAutoWalletProvision?: boolean;
   isProduction?: boolean;
 }
 
@@ -481,9 +474,6 @@ export class TrustFlowAuthController {
   private recoveredTokenTransitions = new Map<string, string>();
   private resolvedWalletBySub = new Map<string, string>();
 
-  // TEMPORARY PHASE 2.2A TEST GUARD
-  private readonly autoWalletProvisionDisabled: boolean;
-
   private state: AuthControllerState;
 
   constructor(options: AuthControllerOptions) {
@@ -494,19 +484,14 @@ export class TrustFlowAuthController {
     this.apiBaseUrl = (options.apiBaseUrl || "").replace(/\/+$/, "");
     this.hydrationWaitMs = options.hydrationWaitMs ?? DEFAULT_HYDRATION_WAIT_MS;
     this.hydrationPollMs = options.hydrationPollMs ?? DEFAULT_HYDRATION_POLL_MS;
-    this.autoWalletProvisionDisabled =
-      !this.isProduction && Boolean(options.disableAutoWalletProvision);
 
     this.state = {
       stage: "initializing",
       user: null,
       wallet: null,
       capabilities: {
-        emailOtpConfigured: false,
-        googleConfigured: false,
         privyConfigured: options.isPrivyConfigured,
         devSandboxEnabled: this.isProduction ? false : options.defaultDevSandboxEnabled ?? false,
-        legacyAuthDisabled: this.isProduction,
       },
       isLoading: true,
       isAuthenticated: false,
@@ -515,7 +500,6 @@ export class TrustFlowAuthController {
       retrievedPrivyWalletAddress: null,
       privyLinkingBusy: false,
       privyLinkingError: null,
-      autoWalletProvisionDisabled: this.autoWalletProvisionDisabled,
     };
   }
 
@@ -583,10 +567,6 @@ export class TrustFlowAuthController {
 
   public setRuntimeActions(actions: PrivyRuntimeActions): void {
     this.runtimeActions = actions;
-  }
-
-  public isAutoWalletProvisionDisabled(): boolean {
-    return this.autoWalletProvisionDisabled;
   }
 
   public getAuthHeaders(): Record<string, string> {
@@ -931,16 +911,7 @@ export class TrustFlowAuthController {
         }
 
         if (Date.now() >= deadline || !this.runtimeActions.refreshUser) {
-          // Dev-only Phase 2.2A guard: never auto-provision when test mode intentionally disables it
-          if (this.autoWalletProvisionDisabled) {
-            throw mapSyncFailure(
-              403,
-              "NO_EMBEDDED_STELLAR_WALLET",
-              "Privy Wallet Test Mode is active: automatic Stellar wallet creation was skipped. Your Privy identity is authenticated with no embedded Stellar wallet.",
-              sub
-            );
-          }
-          // Under normal production/dev mode, backend coordinates provisioning idempotently
+          // Backend coordinates embedded Stellar wallet provisioning idempotently
           return { sub, clientWalletAddress: undefined };
         }
       }
@@ -972,9 +943,6 @@ export class TrustFlowAuthController {
     const payload: Record<string, unknown> = { accessToken };
     if (stellarAddress) {
       payload.stellarAddress = stellarAddress;
-    }
-    if (this.autoWalletProvisionDisabled) {
-      payload.disableAutoProvision = true;
     }
 
     let res: Response;
@@ -1425,95 +1393,35 @@ export class TrustFlowAuthController {
   }
 
   public async sendOtpCode(email: string): Promise<{ success: boolean; message: string }> {
-    if (this.isPrivyConfigured && this.runtimeActions.adapter) {
-      await this.runtimeActions.adapter.sendEmailCode(email);
-      return { success: true, message: `Verification code sent via Privy to ${email}.` };
-    }
-    if (this.isProduction || this.state.capabilities.legacyAuthDisabled) {
-      throw new Error("Privy authentication is required in production and is not currently configured.");
-    }
-    const res = await this.fetchFn(this.apiUrl("/api/auth/otp/start"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    const data = (await res.json()) as any;
-    if (!res.ok) {
-      throw new Error(data.error || "Failed to send verification code.");
-    }
-    return data;
-  }
-
-  public async verifyOtpCode(email: string, code: string): Promise<void> {
-    if (this.isPrivyConfigured && this.runtimeActions.adapter) {
-      await this.runtimeActions.adapter.verifyEmailCode(code);
-      this.wasPrivyAuthenticated = true;
-      await this.syncPrivySession();
-      return;
-    }
-
-    if (this.isProduction || this.state.capabilities.legacyAuthDisabled) {
-      throw new Error("Privy authentication is required in production and is not currently configured.");
-    }
-
-    const res = await this.fetchFn(this.apiUrl("/api/auth/otp/verify"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, code }),
-    });
-    const data = (await res.json()) as any;
-    if (!res.ok) {
-      throw new Error(data.error || "Failed to verify code.");
-    }
-
-    this.hasAttempted401Resync = false;
-    this.storage?.setItem(AUTH_TOKEN_STORAGE_KEY, data.token);
-    this.setState({
-      stage: "authenticated",
-      user: data.user,
-      wallet: data.wallet,
-      syncError: null,
-    });
-  }
-
-  public async loginWithGoogle(idToken?: string): Promise<void> {
-    if (this.isPrivyConfigured && this.runtimeActions.adapter) {
-      await this.runtimeActions.adapter.loginWithOAuth("google");
-      this.wasPrivyAuthenticated = true;
-      await this.syncPrivySession();
-      return;
-    }
-
-    if (this.isProduction || this.state.capabilities.legacyAuthDisabled) {
-      throw new Error("Privy authentication is required in production and is not currently configured.");
-    }
-
-    if (!idToken) {
+    if (!this.isPrivyConfigured || !this.runtimeActions.adapter) {
       throw new Error(
-        this.state.capabilities.googleConfigured
-          ? "Google sign-in requires a verified Google ID token."
-          : "Google Sign-In is not configured on this server. Use Email Sign-In or Test Sandbox Mode in development."
+        "Privy authentication is required and is not currently configured for this environment."
       );
     }
+    await this.runtimeActions.adapter.sendEmailCode(email);
+    return { success: true, message: `Verification code sent via Privy to ${email}.` };
+  }
 
-    const res = await this.fetchFn(this.apiUrl("/api/auth/google"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken }),
-    });
-    const data = (await res.json()) as any;
-    if (!res.ok) {
-      throw new Error(data.error || "Google verification failed.");
+  public async verifyOtpCode(_email: string, code: string): Promise<void> {
+    if (!this.isPrivyConfigured || !this.runtimeActions.adapter) {
+      throw new Error(
+        "Privy authentication is required and is not currently configured for this environment."
+      );
     }
+    await this.runtimeActions.adapter.verifyEmailCode(code);
+    this.wasPrivyAuthenticated = true;
+    await this.syncPrivySession();
+  }
 
-    this.hasAttempted401Resync = false;
-    this.storage?.setItem(AUTH_TOKEN_STORAGE_KEY, data.token);
-    this.setState({
-      stage: "authenticated",
-      user: data.user,
-      wallet: data.wallet,
-      syncError: null,
-    });
+  public async loginWithGoogle(): Promise<void> {
+    if (!this.isPrivyConfigured || !this.runtimeActions.adapter) {
+      throw new Error(
+        "Privy authentication is required and is not currently configured for this environment."
+      );
+    }
+    await this.runtimeActions.adapter.loginWithOAuth("google");
+    this.wasPrivyAuthenticated = true;
+    await this.syncPrivySession();
   }
 
   public async enterSandbox(personaKey: "alice" | "bob" | "charlie" = "alice"): Promise<void> {

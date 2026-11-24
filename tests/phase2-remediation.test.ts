@@ -283,7 +283,7 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
         if (url.endsWith("/api/auth/me")) {
           return new Response(
             JSON.stringify({
-              capabilities: { emailOtpConfigured: false, googleConfigured: false, privyConfigured: true, devSandboxEnabled: false },
+              capabilities: { privyConfigured: true, devSandboxEnabled: false },
               user: makeUserPayload(subA, addrA),
               wallet: makeWalletPayload(addrA),
             }),
@@ -504,7 +504,7 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
           }
           if (String(input).endsWith("/api/auth/capabilities")) {
             return new Response(
-              JSON.stringify({ emailOtpConfigured: false, googleConfigured: false, privyConfigured: true, devSandboxEnabled: false }),
+              JSON.stringify({ privyConfigured: true, devSandboxEnabled: false }),
               { status: 200 }
             );
           }
@@ -732,41 +732,13 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
       assert.strictEqual(legacyAfter?.provider, "email_otp");
       assert.strictEqual(legacyAfter?.stellarAddress, legacyAddr);
 
-      // Conversely, email_otp cannot merge into an existing Privy user's email -> 409 CROSS_PROVIDER_EMAIL_CONFLICT
-      const jwtB = signEs256Jwt(
-        { iss: "privy.io", sub: subB, aud: srv.cfg.auth.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 },
-        ecPrivateKeyPem
-      );
-      const resB = await fetch(`${srv.baseUrl}/api/auth/privy-sync`, {
+      // Retired legacy /otp/verify route returns 404
+      const retiredOtpVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: jwtB }),
+        body: JSON.stringify({ email: "privyonly@example.com", code: "654321" }),
       });
-      assert.strictEqual(resB.status, 200);
-      const privyBUser = ((await resB.json()) as any).user;
-
-      // Attempting email_otp verification against privyonly@example.com is blocked
-      const otpCode = "654321";
-      const otpSalt = "test-salt";
-      const otpHash = crypto.createHmac("sha256", srv.cfg.auth.otpSecret).update(`privyonly@example.com:${otpSalt}:${otpCode}`).digest("hex");
-      await srv.backend.authRepo.saveOtp("privyonly@example.com", {
-        email: "privyonly@example.com",
-        codeHash: otpHash,
-        salt: otpSalt,
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 60_000,
-        attempts: 0,
-        maxAttempts: 5,
-      });
-      const otpVerify = await fetch(`${srv.baseUrl}/api/auth/otp/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "privyonly@example.com", code: otpCode }),
-      });
-      assert.strictEqual(otpVerify.status, 409);
-      assert.strictEqual(((await otpVerify.json()) as any).code, "CROSS_PROVIDER_EMAIL_CONFLICT");
-      const privyBAfter = await srv.backend.authRepo.findUserById(privyBUser.id);
-      assert.strictEqual(privyBAfter?.provider, "privy");
+      assert.strictEqual(retiredOtpVerify.status, 404);
     });
   });
 
@@ -900,15 +872,6 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
       });
       assert.strictEqual(multiRes.status, 409);
       assert.strictEqual(((await multiRes.json()) as any).code, "MULTIPLE_EMBEDDED_STELLAR_WALLETS");
-
-      const jwtZero = signEs256Jwt({ iss: "privy.io", sub: zeroSub, aud: srv.cfg.auth.privyAppId, exp: Math.floor(Date.now() / 1000) + 600 }, ecPrivateKeyPem);
-      const zeroRes = await fetch(`${srv.baseUrl}/api/auth/privy-sync`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: jwtZero, disableAutoProvision: true }),
-      });
-      assert.strictEqual(zeroRes.status, 403);
-      assert.strictEqual(((await zeroRes.json()) as any).code, "NO_EMBEDDED_STELLAR_WALLET");
     });
   });
 
@@ -951,6 +914,49 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
         () => signSep53MessageWithProvider("rabet", { address: albedoAddr, message: "msg" }, mockAdapter),
         /does not support SEP-53/i
       );
+
+      // LOBSTR strict signerAddress & Ed25519 binding checks
+      const lobstrKp = Keypair.random();
+      const wrongLobstrKp = Keypair.random();
+      const lobstrMissingSignerAdapter: StellarWalletAdapter = {
+        isProviderAvailable: async () => true,
+        connectProvider: async () => ({ address: lobstrKp.publicKey() }),
+        signMessageWithProvider: async (_id, params) => ({
+          signature: Buffer.from(lobstrKp.signMessage(params.message)).toString("base64"),
+        }),
+      };
+      await assert.rejects(
+        () => signSep53MessageWithProvider("lobstr", { address: lobstrKp.publicKey(), message: "challenge-1" }, lobstrMissingSignerAdapter),
+        /did not report signerAddress/i
+      );
+
+      const lobstrWrongSignerAdapter: StellarWalletAdapter = {
+        isProviderAvailable: async () => true,
+        connectProvider: async () => ({ address: lobstrKp.publicKey() }),
+        signMessageWithProvider: async (_id, params) => ({
+          signature: Buffer.from(wrongLobstrKp.signMessage(params.message)).toString("base64"),
+          signerAddress: lobstrKp.publicKey(),
+        }),
+      };
+      await assert.rejects(
+        () => signSep53MessageWithProvider("lobstr", { address: lobstrKp.publicKey(), message: "challenge-1" }, lobstrWrongSignerAdapter),
+        /does not verify against/i
+      );
+
+      const lobstrValidAdapter: StellarWalletAdapter = {
+        isProviderAvailable: async () => true,
+        connectProvider: async () => ({ address: lobstrKp.publicKey() }),
+        signMessageWithProvider: async (_id, params) => ({
+          signature: Buffer.from(lobstrKp.signMessage(params.message)).toString("base64"),
+          signerAddress: lobstrKp.publicKey(),
+        }),
+      };
+      const verifiedLobstrSig = await signSep53MessageWithProvider(
+        "lobstr",
+        { address: lobstrKp.publicKey(), message: "challenge-1" },
+        lobstrValidAdapter
+      );
+      assert.strictEqual(verifiedLobstrSig.signerAddress, lobstrKp.publicKey());
 
       let verifiedWallet: UserWalletRecord | null = null;
       const mounted = await mountComponent(
@@ -1529,10 +1535,11 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
     });
   });
 
-  describe("6. Production Build Isolation of Dev Signing Harness (§9)", () => {
-    it("Production Vite build excludes DevPrivySigningTestPanel and privySigningTest while keeping source files intact for dev mode", async () => {
-      assert.strictEqual(fs.existsSync(path.resolve("src/components/DevPrivySigningTestPanel.tsx")), true);
-      assert.strictEqual(fs.existsSync(path.resolve("src/lib/auth/privySigningTest.ts")), true);
+  describe("6. Retired Dev Signing Harness Removal & Clean Production Vite Build", () => {
+    it("Removed dev signing harness files do not exist and production Vite build contains zero references", async () => {
+      assert.strictEqual(fs.existsSync(path.resolve("src/components/DevPrivySigningTestPanel.tsx")), false);
+      assert.strictEqual(fs.existsSync(path.resolve("src/lib/auth/privySigningTest.ts")), false);
+      assert.strictEqual(fs.existsSync(path.resolve("backend/src/adapters/pollar.adapter.ts")), false);
 
       const prodOutDir = path.join(tempDir, "dist-verify");
       await viteBuild({
@@ -1544,7 +1551,10 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
         logLevel: "silent",
       });
 
-      const assetsDir = path.join(prodOutDir, "assets");
+      const clientOutDir = fs.existsSync(path.join(prodOutDir, "client", "index.html"))
+        ? path.join(prodOutDir, "client")
+        : prodOutDir;
+      const assetsDir = path.join(clientOutDir, "assets");
       assert.strictEqual(fs.existsSync(assetsDir), true);
       const collectFiles = (dir: string): string[] => {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -1571,12 +1581,13 @@ describe("TrustFlow Phase 2 Consolidated Remediation Test Suite", () => {
         if (!/\.(js|mjs|css|html|map)$/i.test(filePath)) continue;
         const content = fs.readFileSync(filePath, "utf-8");
         assert.strictEqual(content.includes("DevPrivySigningTestPanel"), false, `Unexpected dev panel reference in ${filePath}`);
+        assert.strictEqual(content.includes("privySigningTest"), false, `Unexpected dev helper reference in ${filePath}`);
         assert.strictEqual(content.includes("raw-hash Privy signing test"), false, `Unexpected dev test copy in ${filePath}`);
         assert.strictEqual(content.includes("did:privy:cmm32325g016a0djr089b4x2b"), false, `Unexpected hardcoded dev privy ID in ${filePath}`);
       }
 
       // Check index.html built output has clean Phase 2 metadata (no live Soroban contract claims)
-      const builtHtml = fs.readFileSync(path.join(prodOutDir, "index.html"), "utf-8");
+      const builtHtml = fs.readFileSync(path.join(clientOutDir, "index.html"), "utf-8");
       assert.strictEqual(/using soroban smart contracts/i.test(builtHtml), false);
     });
   });

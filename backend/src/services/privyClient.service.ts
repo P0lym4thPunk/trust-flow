@@ -484,7 +484,7 @@ export class PrivyClientService {
     const timeoutMs =
       options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : this.defaultTimeoutMs;
     const controller = new AbortController();
-    let timer: NodeJS.Timeout | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {

@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai/web";
 import { AiRuntimeConfig } from "../config/runtime.config.js";
 import { AppError } from "../types/backend.types.js";
 
@@ -165,11 +165,18 @@ export function fallbackCheck(terms: Record<string, any>) {
   };
 }
 
+export interface AiRateLimiter {
+  consume(actorKey: string, maxRequests: number, windowMs: number): Promise<void>;
+}
+
 export class AiService {
   private readonly client: GoogleGenAI | null;
   private readonly requestBuckets = new Map<string, number[]>();
 
-  constructor(private readonly config: AiRuntimeConfig) {
+  constructor(
+    private readonly config: AiRuntimeConfig,
+    private readonly rateLimiter?: AiRateLimiter
+  ) {
     this.client = config.apiKey
       ? new GoogleGenAI({
           apiKey: config.apiKey,
@@ -194,7 +201,16 @@ export class AiService {
     };
   }
 
-  private enforceRateLimit(actorKey: string): void {
+  private async enforceRateLimit(actorKey: string): Promise<void> {
+    if (this.rateLimiter) {
+      await this.rateLimiter.consume(
+        actorKey,
+        this.config.rateLimitMax,
+        this.config.rateLimitWindowMs
+      );
+      return;
+    }
+
     const now = Date.now();
     const windowStart = now - this.config.rateLimitWindowMs;
     const recent = (this.requestBuckets.get(actorKey) || []).filter((t) => t > windowStart);
@@ -215,7 +231,7 @@ export class AiService {
     userRole: string,
     actorKey = "anonymous"
   ) {
-    this.enforceRateLimit(actorKey);
+    await this.enforceRateLimit(actorKey);
 
     if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
       throw new AppError(400, "MISSING_PROMPT", "Prompt is required.");
@@ -277,7 +293,7 @@ SECURITY & SAFETY BOUNDARIES:
         },
       });
 
-      let timer: NodeJS.Timeout | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("AI generation timed out")), this.config.timeoutMs);
       });
@@ -294,7 +310,7 @@ SECURITY & SAFETY BOUNDARIES:
   }
 
   public async checkAgreement(terms: Record<string, any>, actorKey = "anonymous") {
-    this.enforceRateLimit(actorKey);
+    await this.enforceRateLimit(actorKey);
 
     if (!terms || typeof terms !== "object") {
       throw new AppError(400, "MISSING_TERMS", "Agreement terms are required.");
@@ -370,7 +386,7 @@ Return structured findings with severity levels:
         },
       });
 
-      let timer: NodeJS.Timeout | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("AI audit timed out")), this.config.timeoutMs);
       });

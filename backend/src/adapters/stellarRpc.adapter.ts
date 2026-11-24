@@ -3,10 +3,12 @@ import { Horizon } from "@stellar/stellar-sdk";
 export class StellarRpcAdapter {
   private horizonServer: Horizon.Server;
 
-  constructor() {
-    this.horizonServer = new Horizon.Server(
-      process.env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org"
-    );
+  constructor(horizonUrl?: string) {
+    const resolvedUrl =
+      horizonUrl ||
+      (typeof process !== "undefined" ? process.env?.STELLAR_HORIZON_URL : undefined) ||
+      "https://horizon-testnet.stellar.org";
+    this.horizonServer = new Horizon.Server(resolvedUrl);
   }
 
   /**
@@ -54,5 +56,3 @@ export class StellarRpcAdapter {
     }
   }
 }
-
-export const stellarRpcAdapter = new StellarRpcAdapter();

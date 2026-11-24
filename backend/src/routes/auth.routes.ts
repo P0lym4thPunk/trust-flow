@@ -9,9 +9,6 @@ export function createAuthRoutes(authService: AuthService) {
   const requireAuth = createAuthMiddleware(authService);
 
   router.get("/capabilities", controller.getCapabilities);
-  router.post("/otp/start", controller.startOtp);
-  router.post("/otp/verify", controller.verifyOtp);
-  router.post("/google", controller.googleLogin);
   router.post("/privy-sync", controller.privySync);
   router.post("/sandbox", controller.sandboxLogin);
   router.post("/wallet/link", requireAuth, controller.linkWallet);

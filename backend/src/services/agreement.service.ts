@@ -305,6 +305,13 @@ export class AgreementService {
         ],
       };
 
+      if (this.repo.createForUserActiveWallet) {
+        return this.repo.createForUserActiveWallet({
+          userId: freshUser.id,
+          record,
+        });
+      }
+
       return this.repo.create(record);
     });
   }

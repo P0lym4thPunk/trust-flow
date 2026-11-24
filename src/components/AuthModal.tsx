@@ -23,8 +23,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
     retryPrivySync,
     logout,
     enterSandbox,
-    activePrivySub,
-    isPrivyWalletTestMode,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<"email" | "google">("email");
@@ -163,10 +161,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
     }
   };
 
-  const emailEnabled = isPrivyConfigured || capabilities.emailOtpConfigured;
-  const googleEnabled = isPrivyConfigured || capabilities.googleConfigured;
-  const isProdMissingPrivy =
-    !isPrivyConfigured && (import.meta.env.PROD || Boolean(capabilities.legacyAuthDisabled));
+  const privyAuthAvailable = isPrivyConfigured;
+  const emailEnabled = privyAuthAvailable;
+  const googleEnabled = privyAuthAvailable;
+  const isProdMissingPrivy = !isPrivyConfigured && import.meta.env.PROD;
 
   return (
     <AnimatePresence>
@@ -227,14 +225,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
                   <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed pl-6">
                     {syncError.message}
                   </p>
-                  {isPrivyWalletTestMode && (syncError.privySub || activePrivySub) && (
-                    <div className="ml-6 mt-2 p-2.5 rounded-lg bg-[var(--tf-surface)] border border-[var(--tf-border)] text-[11px] text-slate-700 dark:text-slate-200 space-y-1">
-                      <div className="font-semibold">Privy Wallet Test Mode (Dev Only)</div>
-                      <div className="font-mono break-all select-all">
-                        Privy User ID: {syncError.privySub || activePrivySub}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 <div className="space-y-2.5">
@@ -339,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
                   <div>
                     {!emailEnabled && (
                       <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                        Email delivery is not configured on this server yet.
+                        Privy authentication is not configured for this environment yet.
                         {capabilities.devSandboxEnabled
                           ? " Use the development test sandbox below to explore multi-party flows."
                           : ""}
@@ -370,8 +360,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
 
                         <button
                           type="submit"
-                          disabled={loading}
-                          className="w-full min-h-[44px] px-4 text-xs font-semibold text-slate-950 bg-[#F5D03A] hover:bg-[#E7BF24] disabled:opacity-50 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                          disabled={loading || !emailEnabled}
+                          className="w-full min-h-[44px] px-4 text-xs font-semibold text-slate-950 bg-[#F5D03A] hover:bg-[#E7BF24] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <span>{loading ? "Sending code..." : "Continue with email"}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -426,7 +416,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onContinueDemo }) => {
                     <p className="text-xs text-[var(--tf-muted)] leading-relaxed">
                       {googleEnabled
                         ? "Sign in securely using your verified Google account."
-                        : "Google OAuth is not configured on this server (missing GOOGLE_CLIENT_ID / Privy configuration)."}
+                        : "Google sign-in requires Privy authentication configuration (`VITE_PRIVY_APP_ID`)."}
                     </p>
 
                     <button

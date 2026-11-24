@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import path from "path";
 
 export interface AiRuntimeConfig {
@@ -12,18 +11,11 @@ export interface AiRuntimeConfig {
 }
 
 export interface AuthRuntimeConfig {
-  googleClientId: string | null;
   privyAppId: string | null;
   privyAppSecret: string | null;
   privyVerificationKey: string | null;
   privyApiBaseUrl: string;
   privyApiTimeoutMs: number;
-  otpSecret: string;
-  otpTtlMs: number;
-  otpMaxAttempts: number;
-  otpStartRateLimitMax: number;
-  otpRateLimitWindowMs: number;
-  emailOtpWebhookUrl: string | null;
   allowDevSandbox: boolean;
   sessionTtlMs: number;
   appOrigin: string | null;
@@ -42,7 +34,6 @@ export interface ServerRuntimeConfig {
   auth: AuthRuntimeConfig;
 }
 
-const EPHEMERAL_DEV_OTP_SECRET = crypto.randomBytes(32).toString("hex");
 const DEFAULT_DEV_APP_ORIGIN = "http://localhost:3000";
 
 function parsePositiveInt(val: string | undefined, fallback: number): number {
@@ -190,63 +181,85 @@ function resolveOriginConfig(params: {
   }
 }
 
-export function getRuntimeConfig(overrides?: {
+export type RuntimeEnvSource = Record<string, unknown>;
+
+export interface RuntimeConfigOverrides {
   dataDir?: string;
   allowDevSandbox?: boolean;
   isProd?: boolean;
   appOrigin?: string;
   trustedOrigins?: string;
-}): ServerRuntimeConfig {
+  horizonUrl?: string;
+}
+
+function readEnvValue(source: RuntimeEnvSource | undefined, key: string): string | undefined {
+  if (!source) return undefined;
+  const value = source[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function defaultProcessEnv(): RuntimeEnvSource {
+  if (typeof process !== "undefined" && process.env) {
+    return process.env;
+  }
+  return {};
+}
+
+export function getRuntimeConfig(
+  overrides?: RuntimeConfigOverrides,
+  envSource?: RuntimeEnvSource
+): ServerRuntimeConfig {
+  const env = envSource ?? defaultProcessEnv();
+  const rawNodeEnv = readEnvValue(env, "NODE_ENV");
   const isProd =
-    overrides?.isProd !== undefined ? overrides.isProd : (process.env.NODE_ENV || "development") === "production";
-  const nodeEnv = isProd ? "production" : process.env.NODE_ENV || "development";
+    overrides?.isProd !== undefined ? overrides.isProd : (rawNodeEnv || "development") === "production";
+  const nodeEnv = isProd ? "production" : rawNodeEnv || "development";
 
   const allowDevSandbox =
     overrides?.allowDevSandbox !== undefined
-      ? overrides.allowDevSandbox
-      : !isProd && process.env.ALLOW_DEV_SANDBOX !== "false";
+      ? !isProd && overrides.allowDevSandbox
+      : !isProd && readEnvValue(env, "ALLOW_DEV_SANDBOX") !== "false";
 
-  const dataDir =
-    overrides?.dataDir ||
-    (process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(process.cwd(), ".data"));
+  const rawDataDir = readEnvValue(env, "DATA_DIR");
+  const cwd = typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : "/";
+  const dataDir = overrides?.dataDir || (rawDataDir ? path.resolve(rawDataDir) : path.resolve(cwd, ".data"));
 
   const originConfig = resolveOriginConfig({
     isProd,
-    rawAppOrigin: overrides?.appOrigin !== undefined ? overrides.appOrigin : process.env.APP_ORIGIN,
+    rawAppOrigin: overrides?.appOrigin !== undefined ? overrides.appOrigin : readEnvValue(env, "APP_ORIGIN"),
     rawTrustedOrigins:
-      overrides?.trustedOrigins !== undefined ? overrides.trustedOrigins : process.env.TRUSTED_ORIGINS,
+      overrides?.trustedOrigins !== undefined ? overrides.trustedOrigins : readEnvValue(env, "TRUSTED_ORIGINS"),
   });
 
   return {
     nodeEnv,
     isProd,
     dataDir,
-    horizonUrl: process.env.STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
+    horizonUrl:
+      overrides?.horizonUrl ||
+      readEnvValue(env, "STELLAR_HORIZON_URL")?.trim() ||
+      "https://horizon-testnet.stellar.org",
     ai: {
-      apiKey: process.env.GEMINI_API_KEY?.trim() || null,
+      apiKey: readEnvValue(env, "GEMINI_API_KEY")?.trim() || null,
       // Runtime model is Gemini 3.8 Flash (never silently substituted)
-      model: process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash",
-      timeoutMs: parsePositiveInt(process.env.AI_TIMEOUT_MS, 6000),
-      maxInputChars: parsePositiveInt(process.env.AI_MAX_INPUT_CHARS, 2000),
-      maxOutputTokens: parsePositiveInt(process.env.AI_MAX_OUTPUT_TOKENS, 1024),
-      rateLimitMax: parsePositiveInt(process.env.AI_RATE_LIMIT_MAX, 20),
-      rateLimitWindowMs: parsePositiveInt(process.env.AI_RATE_LIMIT_WINDOW_MS, 60_000),
+      model: readEnvValue(env, "GEMINI_MODEL")?.trim() || "gemini-3.8-flash",
+      timeoutMs: parsePositiveInt(readEnvValue(env, "AI_TIMEOUT_MS"), 6000),
+      maxInputChars: parsePositiveInt(readEnvValue(env, "AI_MAX_INPUT_CHARS"), 2000),
+      maxOutputTokens: parsePositiveInt(readEnvValue(env, "AI_MAX_OUTPUT_TOKENS"), 1024),
+      rateLimitMax: parsePositiveInt(readEnvValue(env, "AI_RATE_LIMIT_MAX"), 20),
+      rateLimitWindowMs: parsePositiveInt(readEnvValue(env, "AI_RATE_LIMIT_WINDOW_MS"), 60_000),
     },
     auth: {
-      googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
-      privyAppId: process.env.PRIVY_APP_ID?.trim() || process.env.VITE_PRIVY_APP_ID?.trim() || null,
-      privyAppSecret: process.env.PRIVY_APP_SECRET?.trim() || null,
-      privyVerificationKey: process.env.PRIVY_VERIFICATION_KEY?.trim() || null,
-      privyApiBaseUrl: process.env.PRIVY_API_BASE_URL?.trim() || "https://api.privy.io",
-      privyApiTimeoutMs: parsePositiveInt(process.env.PRIVY_API_TIMEOUT_MS, 8000),
-      otpSecret: process.env.OTP_SECRET?.trim() || EPHEMERAL_DEV_OTP_SECRET,
-      otpTtlMs: parsePositiveInt(process.env.OTP_TTL_MS, 10 * 60 * 1000),
-      otpMaxAttempts: parsePositiveInt(process.env.OTP_MAX_ATTEMPTS, 5),
-      otpStartRateLimitMax: parsePositiveInt(process.env.OTP_RATE_LIMIT_MAX, 5),
-      otpRateLimitWindowMs: parsePositiveInt(process.env.OTP_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
-      emailOtpWebhookUrl: process.env.EMAIL_OTP_WEBHOOK_URL?.trim() || null,
+      privyAppId:
+        readEnvValue(env, "PRIVY_APP_ID")?.trim() ||
+        readEnvValue(env, "VITE_PRIVY_APP_ID")?.trim() ||
+        null,
+      privyAppSecret: readEnvValue(env, "PRIVY_APP_SECRET")?.trim() || null,
+      privyVerificationKey: readEnvValue(env, "PRIVY_VERIFICATION_KEY")?.trim() || null,
+      privyApiBaseUrl: readEnvValue(env, "PRIVY_API_BASE_URL")?.trim() || "https://api.privy.io",
+      privyApiTimeoutMs: parsePositiveInt(readEnvValue(env, "PRIVY_API_TIMEOUT_MS"), 8000),
       allowDevSandbox,
-      sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000),
+      sessionTtlMs: parsePositiveInt(readEnvValue(env, "SESSION_TTL_MS"), 30 * 24 * 60 * 60 * 1000),
       appOrigin: originConfig.appOrigin,
       appOriginDomain: originConfig.appOriginDomain,
       appOriginError: originConfig.appOriginError,
@@ -254,4 +267,25 @@ export function getRuntimeConfig(overrides?: {
       trustedOrigins: originConfig.trustedOrigins,
     },
   };
+}
+
+/**
+ * Explicit Cloudflare Worker runtime configuration factory.
+ * Enforces production mode and disables development sandbox unless an isolated test explicitly overrides it.
+ */
+export function buildWorkerRuntimeConfig(
+  env: RuntimeEnvSource,
+  overrides?: Omit<RuntimeConfigOverrides, "dataDir">
+): ServerRuntimeConfig {
+  const isProd = overrides?.isProd !== undefined ? overrides.isProd : true;
+  const allowDevSandbox = !isProd && overrides?.allowDevSandbox === true;
+  return getRuntimeConfig(
+    {
+      ...overrides,
+      dataDir: "/tmp/trustflow-worker-unused",
+      isProd,
+      allowDevSandbox,
+    },
+    env
+  );
 }

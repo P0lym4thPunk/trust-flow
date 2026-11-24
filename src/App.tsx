@@ -10,7 +10,6 @@ import { AuthModal } from "./components/AuthModal";
 import { WalletPickerModal } from "./components/WalletPickerModal";
 import {
   AuthProvider,
-  IS_PRIVY_WALLET_TEST_MODE,
   useAuth,
   type PrivyLinkBridgeHandlers,
 } from "./lib/auth/AuthContext";
@@ -22,12 +21,6 @@ import {
   IS_PRIVY_CONFIGURED,
   PrivyAdapterProvider,
 } from "./lib/auth/pollarPrivy";
-
-// TEMPORARY PHASE 2.2A STEP 6 DEV-ONLY SIGNING TEST HARNESS (tree-shaken in production builds)
-const LazyDevPrivySigningTestPanel =
-  !import.meta.env.PROD && IS_PRIVY_WALLET_TEST_MODE
-    ? React.lazy(() => import("./components/DevPrivySigningTestPanel"))
-    : null;
 
 function TrustFlowMain() {
   const [inApp, setInApp] = useState(false);
@@ -351,13 +344,6 @@ export default function App() {
         <PrivyAdapterProvider adapter={pollarPrivyAdapter}>
           <PrivyAuthWrapper>
             <TrustFlowMain />
-            {!import.meta.env.PROD &&
-              IS_PRIVY_WALLET_TEST_MODE &&
-              LazyDevPrivySigningTestPanel && (
-                <React.Suspense fallback={null}>
-                  <LazyDevPrivySigningTestPanel />
-                </React.Suspense>
-              )}
           </PrivyAuthWrapper>
         </PrivyAdapterProvider>
       </MotionConfig>

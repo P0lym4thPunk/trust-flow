@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "trustflow-testnet",
+  "main": "./backend/src/worker/index.ts",
+  "compatibility_date": "2025-11-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "keep_vars": true,
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "trustflow-testnet",
+      "database_id": "5f4c75a7-eb84-4ae3-a5bb-92350238573c",
+      "migrations_dir": "backend/migrations"
+    }
+  ],
+  "vars": {
+    "NODE_ENV": "production",
+    "ALLOW_DEV_SANDBOX": "false",
+    "APP_ORIGIN": "https://trustflow-testnet.workers.dev",
+    "TRUSTED_ORIGINS": "https://trustflow-testnet.workers.dev",
+    "STELLAR_HORIZON_URL": "https://horizon-testnet.stellar.org",
+    "GEMINI_MODEL": "gemini-3.8-flash",
+    "AI_TIMEOUT_MS": "6000",
+    "AI_MAX_INPUT_CHARS": "2000",
+    "AI_MAX_OUTPUT_TOKENS": "1024",
+    "AI_RATE_LIMIT_MAX": "20",
+    "AI_RATE_LIMIT_WINDOW_MS": "60000",
+    "SESSION_TTL_MS": "2592000000"
+  }
+}

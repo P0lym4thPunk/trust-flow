@@ -18,7 +18,16 @@ export interface TrustlessWorkEscrowParams {
 }
 
 export class TrustlessWorkAdapter {
-  private readonly apiKey: string | null = process.env.TRUSTLESS_WORK_API_KEY || null;
+  private readonly apiKey: string | null;
+
+  constructor(apiKey?: string | null) {
+    this.apiKey =
+      apiKey !== undefined
+        ? apiKey
+        : typeof process !== "undefined"
+        ? process.env?.TRUSTLESS_WORK_API_KEY || null
+        : null;
+  }
 
   public isConfigured(): boolean {
     return Boolean(this.apiKey && this.apiKey.trim().length > 0);
@@ -40,5 +49,3 @@ export class TrustlessWorkAdapter {
     );
   }
 }
-
-export const trustlessWorkAdapter = new TrustlessWorkAdapter();
