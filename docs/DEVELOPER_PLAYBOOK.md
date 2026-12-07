@@ -103,6 +103,8 @@ The Worker and local Express runtimes share domain services but use different pe
 
 ## 4. Development commands
 
+The current `package.json` defines the following scripts. The root currently has a `bun.lock` and no npm lockfile; the repository does not yet explicitly document the canonical package-manager workflow. Confirm whether Bun is the intended installer before changing dependencies, and do not add a second lockfile as a side effect of setup.
+
 The current `package.json` defines:
 
 | Command | What it does |
