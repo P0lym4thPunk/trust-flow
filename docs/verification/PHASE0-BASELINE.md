@@ -358,3 +358,63 @@ Cleanup commits:
 | 0.4 Verification records and documentation | VERIFIED | Current V1 authority overlays, historical-doc reconciliation and executable evidence recorded |
 
 **Phase 0 remains IN PROGRESS.** The reproducible technical baseline and runtime-data safety issue are now resolved. Do not mark the phase complete until the remaining architecture mapping and playbook validation tasks are satisfied. Phase 1 is still gated by the Phase 0 exit criteria.
+
+
+---
+
+## 13. Architecture-map completion and clean-clone reproducibility — 7 December 2026
+
+### Frontend-to-backend map completed
+
+The Developer Playbook now records the observed request path:
+
+- React mounts at src/main.tsx and src/App.tsx. App controls the landing/app switch, selected agreement, current agreement list and top-level navigation.
+- LandingPage is the public entry. Authenticated app navigation is NavigationShell: Workspace, My payments, In progress and Completed. ConversationalWorkspace creates agreements; AgreementListView lists/filters them; AgreementDetailRoom shows an individual agreement.
+- AuthContext owns the PrivyLifecycleController. It reads /api/auth/capabilities, restores a TrustFlow session with /api/auth/me, syncs Privy identity with /api/auth/privy-sync and exposes authenticatedFetch for TrustFlow Bearer sessions and guarded 401 recovery.
+- ConversationalWorkspace calls /api/ai/draft and /api/ai/check, then POST /api/agreements. App loads agreements with GET /api/agreements.
+- AgreementDetailRoom calls acceptance, request-changes, fulfilment, approval and cancellation routes with expectedVersion; acceptance also sends the displayed canonicalHash.
+- Local Express composition is server.ts -> backend/src/index.ts -> file repositories/services/adapters/Express routes. Worker composition is backend/src/worker/index.ts -> app.ts -> D1 repositories/services -> router.ts. The Worker has its own Fetch API router rather than mounting Express routers; route parity must remain covered by tests.
+- Auth, agreements, AI and escrow route responsibilities and authentication boundaries are recorded in docs/DEVELOPER_PLAYBOOK.md.
+
+### Lifecycle and product-contract discrepancies recorded
+
+The source map identified implementation gaps that must be addressed in the appropriate later phases, not silently inherited:
+
+- createAgreement currently marks the creator's payer/recipient acceptance flag true on creation, whereas V1 requires separate explicit acceptance by both parties.
+- Current agreement persistence is a mutable current record with a version/hash, acceptance booleans and activity array; immutable agreement-version snapshots and separate party acceptance records are absent.
+- Pre-funding updatedTerms are rejected after either party has accepted, whereas the owner decision requires a new pre-funding version and renewed acceptance.
+- Current post-funding request-changes sends submitted work back to FUNDED without changing terms. Whether that rework path is allowed remains an owner decision.
+- APPROVED is an off-chain status only. No freelancer release/claim action, APPROVED_AWAITING_RELEASE recovery state or chain reconciliation exists.
+- DISPUTED exists in the type union but no service transition or evidence workflow exists. Cancellation requests are not dispute adjudication.
+- Email invitation routes/delivery are absent; the current counterparty input expects a Stellar address.
+
+These findings are now recorded in plan2.md and docs/DEVELOPER_PLAYBOOK.md. They do not change the owner-approved product decisions.
+
+### Clean-clone playbook verification
+
+A second, clean checkout was created from the public workspace branch in /tmp/trustflow-cold. It did not reuse the primary sandbox checkout's node_modules.
+
+| Step | Result |
+|---|---|
+| git clone --depth 1 --branch workspace | PASS |
+| Node | v22.23.5 |
+| Bun | 1.4.5 |
+| bun install --frozen-lockfile | PASS — 950 packages |
+| bun run lint | PASS |
+| bun run build | PASS |
+| bun run test | PASS — 72 tests, 22 suites, 72 pass, 0 fail |
+| Git working tree | Clean |
+| Lockfiles | bun.lock only; no package-lock.json |
+| Tracked .data files | None |
+
+This is a reproducibility run by the implementing agent in a separate clean checkout, not an independent second-person review. Independent review remains deferred to pre-release acceptance.
+
+### Phase 0 closure
+
+- Tasks 0.1–0.4 are marked verified in plan2.md.
+- The Phase 0 exit gate is recorded as PASSED.
+- Explicit deferrals: live Privy email OTP/Google verification until Stage 2 and the configured app environment are available; independent second-person playbook review until pre-release acceptance; direct Vercel dashboard read-back of the preview-disable setting and any branch-protection changes until the owner is at their PC.
+- These deferrals do not block Stage 1 because Stage 1 is a public, read-only experience and must not invoke real financial actions.
+- The latest plan2 closure commit at the time of this addendum is e0004911ecaf3718ec9e3f55cce64a6cb550ff9d.
+
+Phase 1 may now begin in the plan's order: public claims audit first, then the read-only success/failure lifecycle preview, then waitlist implementation readiness. No production deployment or Cloudflare operation is authorised by Phase 0 closure.
