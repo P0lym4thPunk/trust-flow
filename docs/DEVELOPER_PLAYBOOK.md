@@ -103,7 +103,7 @@ The Worker and local Express runtimes share domain services but use different pe
 
 ## 4. Development commands
 
-The current `package.json` defines the following scripts. The root currently has a `bun.lock` and no npm lockfile; the repository does not yet explicitly document the canonical package-manager workflow. Confirm whether Bun is the intended installer before changing dependencies, and do not add a second lockfile as a side effect of setup.
+The current `package.json` defines the following scripts. The root has `bun.lock` as its only lockfile; `package.json` has no `packageManager` or `engines` field. Treat Bun as the current lockfile owner and do not create a competing `package-lock.json`. The exact Bun and Node versions still need to be pinned after a local frozen-lockfile install and runtime verification. No dependency installation or baseline command has been run against the current workspace head in this remote source-only audit.
 
 The current `package.json` defines:
 
@@ -299,6 +299,25 @@ Some content is historical or inconsistent with the confirmed V1 direction. Exam
 - Some docs describe the custom contract or Cloudflare Worker as if they are the selected/live architecture without reconciling the current V1 boundary.
 
 Do not silently rewrite history or delete useful prior records. Label historical records, correct current operational guidance, and link to this playbook and plan2.md.
+
+---
+
+## 14. Additional verification dependencies identified in external review
+
+The 7 December independent review identified the following dependencies. They are verification requirements, not permission to change the owner-approved product model:
+
+- **Escrow deployer:** The deploy transaction's source account and signer must be inspected from the actual unsigned XDR. The two-party model excludes a TrustFlow platform signing key. Who deploys remains an owner-level decision before Phase 2 implementation; do not assume the client or freelancer is automatically the deployer.
+- **Escrow instance identity and retries:** Persist the exact contract address returned for each agreement. A retry after a timeout must recover the first deployment and must not create or associate a second escrow.
+- **Fee recipient readiness:** The platform fee destination must be configured as supported by the deployed escrow, hold the required asset trustline, and be checked through before/after balances and transaction token transfers. Do not claim the 1% or 0.3% distribution is proven until measured.
+- **Fresh Testnet wallet readiness:** A newly provisioned wallet needs sufficient XLM and the relevant test-asset trustline before it can fund. Make fresh-wallet readiness an explicit acceptance test.
+- **Invitation email operations:** Before invitation implementation, choose a delivery provider and sending domain; configure SPF, DKIM and DMARC; handle bounces, suppression and delivery events. A provider accepting a message is not proof it reached an inbox.
+- **Dispute dead-end:** The reviewed provider role model says the dispute resolver cannot raise a dispute. The process must explain who can open one and what happens if neither participant does. If no verified on-chain recovery path exists, disclose that funds can remain locked.
+- **Post-funding dissatisfaction:** The current owner decision forbids editing funded terms. A client who is dissatisfied after delivery needs an explicitly approved path (for example, an off-platform revision window while the milestone remains pending, or a dispute). Do not invent a rejection/refund transition.
+- **Agreement hash anchor:** Database-only immutability is not chain anchoring. At funding, test whether the accepted version/hash can be recorded in a supported transaction memo or escrow metadata field and reconciled against the on-chain escrow.
+- **Independent acceptance:** The implementing agent cannot count its own run as an independent test. The product owner should perform a cold run on a different device using only this playbook and the acceptance checklist.
+- **Test discovery:** The current test script uses the shell glob `tests/**/*.test.ts`. Verify that it discovers the intended files and report the exact test/suite count; a zero-test invocation must never be called a pass.
+
+These items are not yet verified. Keep them visible in task checklists until evidence is recorded.
 
 ---
 
