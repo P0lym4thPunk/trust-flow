@@ -281,3 +281,80 @@ Boardy stated that it sent the requested build log by X DM. Receipt of that DM h
 - `plan2.md` now marks the remotely verifiable repository inventory, lockfile/script inventory, historical-doc classification/reconciliation, local-vs-Worker persistence mapping, agreement schema inspection, Trustless Work 501 boundary, known preview-only behaviour, and Vercel deployment-history checks as complete.
 - Tasks requiring the local working tree, actual dependency installation, executable lint/tests/build, live auth, or runtime smoke checks remain open. The current test inventory is six files, not seven.
 - The latest observed `workspace` head before this report update is `73121888e13df486aa6f251ae65b15acadeac832`. Vercel history after that commit still contains nine records, with only the original `workspace` preview at `f7e7a927` and eight `main` production deployments. No new deployment occurred.
+
+
+---
+
+## 12. Executable Phase 0 baseline verification — 7 December 2026
+
+### Isolated environment
+
+- Created the persistent Vercel Sandbox named trustflow-phase0 in the existing trust-flow project and owner team, region lhr1, 2 vCPU / 4 GB RAM, public repository source, workspace revision. It is a sandbox resource, not a Vercel deployment.
+- The sandbox cloned P0lym4thPunk/trust-flow and was explicitly placed on a local workspace branch.
+- Exact source baseline used for the executable checks: c3019de8c32fa71326d52b59d9c35dc88587f254. Application source was unchanged during the checks; the only working-tree changes were the .gitignore update and removal of tracked local runtime JSON records, matching the resulting GitHub commits.
+- The universal sandbox shell initially reported Node v24.23.0, despite the sandbox metadata reporting node22. To verify the intended Node 22 runtime, the checks were run with an isolated node@22 executable on PATH: Node v22.23.5. Bun was 1.4.5. These are observed verification versions; the repository does not yet pin them in package.json.
+
+### Commands and results
+
+Commands were executed sequentially, with the build before tests because the Worker test expects generated dist/ output:
+
+| Command | Result |
+|---|---|
+| bun install --frozen-lockfile | PASS — 950 packages installed; lockfile unchanged |
+| bun run lint | PASS — tsc --noEmit, exit 0 |
+| bun run build | PASS — Worker bundle and client assets built, exit 0 |
+| bun run test | PASS — 72 tests, 22 suites, 72 pass, 0 fail, 0 skipped |
+| Local Express/Vite smoke: GET / | PASS — HTTP 200 |
+| Local API smoke: GET /api/auth/capabilities | PASS — HTTP 200 |
+| Fresh local data directory check | PASS — runtime created .data/; zero JSON files were created by a read-only startup/smoke |
+
+The final lint/build/test sequence was repeated with Node v22.23.5 and Bun 1.4.5; all checks passed. The first attempt ran tests concurrently with the build and produced one failure because dist/trustflow_testnet/index.js and dist/client did not yet exist. Re-running in the correct sequential order passed all 72 tests. This is a command-order dependency, not a remaining failing test.
+
+### Install and build warnings
+
+- Bun blocked four package lifecycle scripts during installation: the @google/genai preinstall no-op, @reown/appkit version check, protobufjs postinstall and nested @reown/appkit version check. They were not force-enabled. The current lint, build and test suite all passed without them. If a later task needs one of these scripts, inspect its exact code and approve it narrowly rather than trusting every dependency.
+- Vite emitted a browser-compatibility warning for node:worker_threads imported through the Tempo/viem dependency graph and a bundle-size warning for chunks over 500 kB. These are warnings, not build failures; track them as performance/build hygiene rather than silently ignoring them.
+- The local dev server emitted a Vite HMR deprecation warning (server.hmr.* versus server.ws.*). The server still started and answered both smoke requests.
+
+### Local runtime smoke details and limits
+
+- The local Express + Vite runtime started on a sandbox-only loopback port. The landing page returned HTTP 200 and /api/auth/capabilities returned HTTP 200.
+- Capabilities response: privyConfigured=false, devSandboxEnabled=true. This confirms the local development sandbox mode, not live Privy email OTP or Google sign-in. No Privy credentials were provided or tested.
+- The smoke test was run after removing the committed .data seed records. The runtime created an empty .data/ directory and did not need the old seed JSON files to serve the page or capabilities endpoint.
+- No external API, Testnet transaction, D1 remote database, Cloudflare control plane, or production deployment was touched.
+
+### Tracked runtime data remediation
+
+Source and test-consumer inspection established:
+
+- The three tracked files were .data/users.json, .data/agreements.json, and .data/sessions.json; they contained one synthetic sandbox user, one synthetic agreement and an empty sessions collection.
+- No test or application source referenced those sample records as fixtures. The sandbox personas are defined in backend/src/services/auth.service.ts; the JSON repository creates the default data directory and treats absent JSON files as empty stores.
+- No fixture needed to be moved into tests/fixtures/.
+- Added .data/ to .gitignore and removed the three tracked JSON files from Git. No history rewriting was performed. Runtime persistence continues to use DATA_DIR (default .data), now safely local-only.
+
+Cleanup commits:
+- f33a6d5 — ignore local runtime data
+- 1853966, bc58971, c3019de — remove the three tracked runtime JSON files
+
+### Phase 0 documentation updates
+
+- docs/DEVELOPER_PLAYBOOK.md updated to record the verified Node/Bun versions, the required build-before-test order, the local smoke results, the blocked optional lifecycle scripts, and the new ignored .data/ policy. Commit: 1f26494.
+- plan2.md updated: Task 0.1 and Task 0.4 marked verified; Tasks 0.2 and 0.3 remain in progress. Commit: db4c826.
+- Current workspace head after these documentation updates: db4c82618e42a8048f73bef12b6af02047e792cd.
+
+### Deployment and infrastructure check
+
+- The Vercel deployment history was checked after the .data and documentation commits. It still contains nine deployment records: one original workspace preview at f7e7a927 and eight production deployments from main.
+- No new workspace preview or production deployment was created by the .data cleanup or Phase 0 documentation commits.
+- No push or merge to main, Cloudflare change, D1 remote migration, Vercel deployment command, or production infrastructure operation occurred.
+
+### Remaining Phase 0 work
+
+| Task | Status | Remaining evidence |
+|---|---|---|
+| 0.1 Repository baseline | VERIFIED | Frozen install, Node 22/Bun versions, lint, build, 72/72 tests, local HTTP smoke, and .data remediation recorded |
+| 0.2 Architecture and behaviour map | IN PROGRESS | Complete UI-to-API-to-repository lifecycle map; distinguish every visible UI state from backend and on-chain state; verify live configured auth only when credentials are available |
+| 0.3 Developer playbook | IN PROGRESS | Clean separate setup run and second-person review remain; exact versions are observed but not pinned in package metadata |
+| 0.4 Verification records and documentation | VERIFIED | Current V1 authority overlays, historical-doc reconciliation and executable evidence recorded |
+
+**Phase 0 remains IN PROGRESS.** The reproducible technical baseline and runtime-data safety issue are now resolved. Do not mark the phase complete until the remaining architecture mapping and playbook validation tasks are satisfied. Phase 1 is still gated by the Phase 0 exit criteria.
