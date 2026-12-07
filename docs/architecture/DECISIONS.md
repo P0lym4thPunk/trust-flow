@@ -1,3 +1,7 @@
+> **Decision-record status:** These ADRs preserve earlier engineering decisions and their original context. They are not a substitute for the current V1 product decisions. Use [plan2.md](../../plan2.md) as the current owner-approved V1 scope. If an older ADR conflicts with the two-party release model, fee model, identity model, or funded-agreement immutability, do not silently apply the older rule; raise material conflicts and follow the current plan.
+
+---
+
 # TrustFlow Architecture Decision Records (ADRs)
 
 ## ADR-001: Single Authoritative Backend via `server.ts` Mounting `backend/src`
