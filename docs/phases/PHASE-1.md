@@ -1,3 +1,7 @@
+> **Historical verification record:** The pass results below describe the earlier Phase 1 baseline at the time this record was written. They are not a fresh test result for the current `workspace` head. Re-run lint, tests and build against the current code before relying on them. Current V1 scope and next steps are in [plan2.md](../../plan2.md).
+
+---
+
 # Phase 1 Implementation & Verification Record
 
 **Status**: Completed (Phase 1 Controls Verified)  
