@@ -2,7 +2,27 @@
 
 ---
 
-# TrustFlow Architecture (Phase 1)
+# Current V1 product and authority overlay (owner-approved 7 December 2026)
+
+This section is the current product authority. It describes the required V1 behaviour; it does **not** claim that every capability below is already implemented.
+
+- TrustFlow is one application for clients and freelancers. Either party can initiate an agreement. V1 has no chat, usernames, public directory or marketplace discovery.
+- Privy DID is the canonical authenticated identity. Verified email addresses and verified embedded/linked Stellar wallet addresses are identifiers associated with one internal account. Do not silently merge accounts on a matching string.
+- Authentication is Privy email OTP and Google sign-in. Actual configured-environment verification is still required.
+- Email is the ordinary invitation and interaction method. Recipient lookup may accept a verified email or a Stellar address that resolves to a verified linked account. Invitations must be claimable only by the intended verified account.
+- Both parties must accept the same immutable agreement version/hash. Pre-funding edits create a new version and reset acceptance. Funded terms cannot be edited; a change requires a supported cancellation/refund and a new agreement.
+- The client signs approval. The freelancer separately signs release/claim to receive funds. These are two distinct participant actions. Do not implement a single client approve-and-release action or add a TrustFlow platform signing key.
+- Trustless Work V1 on Stellar Testnet is the selected V1 escrow authority. `contracts/trustflow-escrow/` is a deferred prototype, not a second production authority.
+- Agreed job value equals the escrow funding amount. No gross-up. The intended 1% platform fee and 0.3% protocol fee, if applicable, are deducted from escrow at release; the $500 example is $5 + $1.50 fees and $493.50 freelancer net. This is an owner-approved pricing model, not proof that the deployed Testnet contract distributes those fees as intended.
+- Stellar network fees in XLM are separate and paid by the transaction signer unless sponsorship is proven.
+- The founder is the initial human dispute reviewer. AI may organise or summarise evidence but cannot adjudicate, approve, or release funds. Do not promise automatic timeout refunds or automatic dispute resolution.
+- No real-money or Mainnet operation is authorised by this architecture document.
+
+The remainder of this file is a **Phase 1 implementation snapshot**. Its route tables, state transitions, runtime details and descriptions of current code must be read as observations from that implementation period, not as the complete V1 product contract. In particular, any older single-actor approval/release, post-funding request-change, timeout/refund, or fee-incidence description is superseded by the rules above and [plan2.md](../../plan2.md).
+
+---
+
+# Historical architecture snapshot (Phase 1)
 
 ## 1. High-Level System Overview
 
