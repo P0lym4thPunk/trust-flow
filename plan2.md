@@ -155,34 +155,34 @@ Required behaviours to design and test:
 
 ### 0.1 Establish the repository baseline
 
-- [ ] Confirm repository, branch, latest commit, working tree, and existing contributors.
-- [ ] Inspect top-level files and project structure; identify frontend, backend, Worker runtime, local runtime, migrations, tests, and deployment docs.
-- [ ] Record package manager, Node version requirements, scripts, build tooling, and test tooling. `bun.lock` is currently the only lockfile; `package.json` has no `packageManager` or `engines` pin. Treat Bun as the current lockfile owner, do not create a competing `package-lock.json`, and pin compatible Bun/Node versions only after local verification.
+- [ ] Confirm repository, branch, latest remote commit, local working tree, and existing contributors. Remote repository/branch/head and contributor context are recorded; the local working tree cannot be observed through the GitHub source connector.
+- [x] Inspect top-level files and project structure; identify frontend, backend, Worker runtime, local runtime, migrations, tests, and deployment docs.
+- [x] Record package manager, Node version requirements, scripts, build tooling, and test tooling. `bun.lock` is currently the only lockfile; `package.json` has no `packageManager` or `engines` pin. Bun is the canonical lockfile manager by repository evidence; Node 22 is the expected runtime generation, but exact Bun/Node versions and the frozen-lockfile install remain to be verified locally.
 - [ ] Run baseline lint, tests, and build without changing code.
 - [ ] Record failures that already exist before implementation begins.
-- [ ] Inspect Git history for accidental secrets and sensitive data files. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
-- [ ] Inspect committed `.data` content for personal, wallet, or user data. Determine whether it is fixture data or real data. Do not expose it in reports. The current snapshot contains sandbox/sample records, but `.data` is also the runtime persistence path and is tracked; decide safe fixture handling before real user data is ever stored there.
-- [ ] Inspect Vercel project settings and deployment history. Confirm workspace commits do not create preview deployments and `main` remains the production branch. Do not create a test commit solely to check this; use existing settings and deployment history.
+- [x] Inspect Git history for accidental secrets and sensitive data files. The previous reachable-history review found no committed `.env`/`.env.local` files in its inspected scope; this is not a full automated secret scan. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
+- [x] Inspect committed `.data` content for personal, wallet, or user data. The current snapshot contains synthetic sandbox/sample records (one agreement, one user, no sessions), not production user data. `.data` is also the runtime persistence path and is tracked; safe fixture migration/untracking remains open before real user data is ever stored there.
+- [x] Inspect Vercel project settings and deployment history. The history confirms `main` is the production branch and no additional workspace preview appeared after the initial plan preview. The preview-disable setting itself is not exposed by the project read response; behaviour is checked, direct dashboard confirmation remains pending. Do not create a test commit solely to check this.
 - [x] Record current branch protection: `main` and `workspace` are unprotected with no required status checks. Record contributor/ownership situation as observations only; do not change repository settings.
-- [ ] Record the unprotected `main` branch as a production-risk item owned by the product owner; do not change branch protection until the owner is at their PC and explicitly approves it.
-- [ ] Re-check Vercel deployment history after every workspace commit. The initial plan commit created one preview; later observed workspace commits did not create additional previews. `main` remains the production branch, so an accidental push to `main` is the primary deployment risk.
+- [x] Record the unprotected `main` branch as a production-risk item owned by the product owner; do not change branch protection until the owner is at their PC and explicitly approves it.
+- [x] Re-check Vercel deployment history after each documentation commit. The initial plan commit created one preview; later observed workspace commits did not create additional previews. `main` remains the production branch, so an accidental push to `main` is the primary deployment risk.
 
 **Acceptance:** A baseline report identifies the exact commit, commands, pass/fail results, repository risks, and known limitations.
 
 ### 0.2 Map the current architecture and actual behaviour
 
 - [ ] Trace frontend routes, auth state, account loading, wallet loading, and application navigation.
-- [ ] Trace backend entry points for both Worker and local Express runtimes.
+- [x] Trace backend entry points for both Worker and local Express runtimes from source. Local runtime execution remains unverified.
 - [ ] Map API routes to controllers, services, adapters, persistence, and tests.
-- [ ] Identify D1 and local JSON persistence boundaries and the source of truth for each domain.
-- [ ] Inspect current agreement schema, version/hash logic, acceptance flags, activity history, and cancellation behaviour.
+- [x] Identify D1 and local JSON persistence boundaries and the source of truth for each domain from source.
+- [x] Inspect current agreement schema, version/hash logic, acceptance flags, activity history, and cancellation behaviour from source and migrations.
 - [ ] Inspect current authentication and wallet linking. Verify the live/configured capability flags rather than relying on stale audit notes.
-- [ ] Confirm which Trustless Work calls are stubs/501 responses and which transaction verification paths actually work.
-- [ ] Identify all placeholder, simulated, preview-only, or hardcoded behaviours and label them honestly.
+- [x] Confirm which Trustless Work calls are stubs/501 responses and distinguish the Horizon transaction lookup helper from a complete escrow integration.
+- [x] Identify known placeholder, simulated, preview-only, or hardcoded behaviours from source and record their limitations.
 - [ ] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning.
-- [ ] Inventory existing `docs/architecture/`, `docs/phases/`, `backend/README.md`, and deployment documents. Classify each as current guidance, historical evidence, or stale guidance; avoid duplicating accurate architecture documentation.
-- [ ] For each historical document, add a concise current-authority/override section where a generic historical banner is insufficient; preserve historical implementation records but make obsolete operational instructions impossible to mistake for current V1 guidance.
-- [ ] Flag legacy descriptions that conflict with current decisions: single-actor approve-and-release, timeout-triggered refund, outdated fee incidence, legacy non-Privy authentication, and any description of the custom Soroban contract as the selected V1 escrow authority.
+- [x] Inventory existing `docs/architecture/`, `docs/phases/`, `backend/README.md`, and deployment documents. Classify each as current guidance, historical evidence, or stale guidance; avoid duplicating accurate architecture documentation.
+- [x] For each historical document, add a concise current-authority/override section where a generic historical banner is insufficient; preserve historical implementation records but make obsolete operational instructions impossible to mistake for current V1 guidance. Current overlays were added to architecture, ADR, roadmap and backend README; deployment, Cloudflare and Phase 1 records remain clearly deferred/archival.
+- [x] Flag legacy descriptions that conflict with current decisions: single-actor approve-and-release, timeout-triggered refund, outdated fee incidence, legacy non-Privy authentication, and any description of the custom Soroban contract as the selected V1 escrow authority.
 
 **Acceptance:** A developer can trace a user action from UI to API to persistence/chain adapter and back without guessing. Existing documentation conflicts are listed with files and sections requiring reconciliation.
 
