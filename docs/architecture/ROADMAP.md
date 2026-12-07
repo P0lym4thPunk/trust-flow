@@ -1,3 +1,7 @@
+> **Superseded roadmap:** This roadmap records an earlier phase sequence. The current execution sequence is [plan2.md](../../plan2.md), which supersedes this document for V1 scope, order, dependencies and acceptance gates. Retain this file as historical planning context; do not start a phase from it without checking plan2.md.
+
+---
+
 # TrustFlow 4-Phase Roadmap
 
 This roadmap defines the strictly phased evolution of TrustFlow from an early-access testnet prototype into a production-ready conditional payment platform on Stellar. Each phase has explicit entry/exit boundaries; work from later phases must not be simulated or faked prematurely.
