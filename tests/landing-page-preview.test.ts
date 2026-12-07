@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { LIFECYCLE_PREVIEW_SCENARIOS } from "../src/components/LifecyclePreview";
 
 test("lifecycle preview covers the intended journey and the major failure paths", () => {
@@ -41,4 +42,39 @@ test("the happy path is clearly marked unproven until escrow execution exists", 
   assert.equal(success.status, "unproven");
   assert.match(success.funds, /not a live transaction/i);
   assert.match(success.funds, /does not execute Trustless Work funding or release/i);
+});
+
+
+test("public landing copy keeps preview primary and unverified capabilities qualified", () => {
+  const landing = readFileSync(
+    new URL("../src/components/LandingPage.tsx", import.meta.url),
+    "utf8"
+  );
+  const agreementRoom = readFileSync(
+    new URL("../src/components/AgreementDetailRoom.tsx", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(landing, /See how it works/);
+  assert.match(landing, /Sign in/);
+  assert.match(landing, /No real funds move/);
+  assert.match(landing, /Actual Testnet fee distribution is still being verified/);
+  assert.doesNotMatch(landing, /1% platform fee, borne by the client/i);
+  assert.doesNotMatch(landing, /independent human resolver accepted by both parties/i);
+  assert.doesNotMatch(agreementRoom, /1% \(paid by funder\)/);
+  assert.match(agreementRoom, /Not live or Testnet-verified/);
+});
+
+test("lifecycle preview has no API calls or automatic progression", () => {
+  const preview = readFileSync(
+    new URL("../src/components/LifecyclePreview.tsx", import.meta.url),
+    "utf8"
+  );
+
+  assert.doesNotMatch(preview, /fetch\s*\(/);
+  assert.doesNotMatch(preview, /\/api\//);
+  assert.doesNotMatch(preview, /setInterval|setTimeout/);
+  assert.match(preview, /onPointerUp/);
+  assert.match(preview, /Previous lifecycle scenario/);
+  assert.match(preview, /Next lifecycle scenario/);
 });
