@@ -174,3 +174,87 @@ The historical `docs/phases/PHASE-1.md` records prior TypeScript, build and test
 4. Refine this playbook if local setup or command execution reveals differences.
 5. Continue to the next Phase 0 task only after the current task's acceptance criteria are satisfied.
 
+
+
+---
+
+## 11. Phase 0 follow-up verification addendum — 7 December 2026
+
+This addendum records work performed after the original source-only baseline review. It does not replace the original observations or claim that local runtime checks have passed.
+
+### Repository state and documentation-only commits
+
+- Current branch: `workspace`.
+- Current branch head at this addendum: `23210408d3ab02312de7d1dd01612b5ceca221fd`.
+- Product code baseline remains `d78975eb4c5f9e4be73f4c13e950955c71c0c906`; all follow-up commits listed below are documentation-only.
+- Follow-up commits: `a4cd2f8` (execution gates updated from Boardy review), `d437f67` (developer playbook review dependencies), `78b4bc6` (architecture V1 authority overlay), `f5b6ba3` (backend README V1 authority overlay), `07732a2` (current ADR decision overlay), `3bda841` (Bun package-manager guidance), and `2321040` (superseded roadmap warning).
+- No application source, schema, migration, runtime configuration, or frontend files were changed in these commits.
+- The repository contains seven top-level `tests/*.test.ts` files. Their presence is verified; test execution is not.
+- `package.json` has no `packageManager` or `engines` field. `bun.lock` is the only lockfile. Bun is recorded as the canonical package/lockfile manager based on repository evidence; exact Bun/Node versions and a frozen-lockfile install remain to be verified locally.
+- The test script uses `tsx --test tests/**/*.test.ts`. Verify the exact discovered test count during local execution; do not accept a zero-test run as a pass.
+
+### Tracked local data
+
+- Current `.data/` inventory: one agreement JSON record, one user JSON record, and an empty sessions JSON file.
+- The previous audit inspected these records and classified them as synthetic development sandbox fixtures, not production user data.
+- `.data/` remains tracked and is not covered by `.gitignore`. It is also the default local runtime persistence path.
+- No fixture migration or untracking was performed. Before changing it, inspect all fixture consumers and move any required fixtures into a dedicated test-fixture location; then ignore runtime `.data/` and remove the runtime directory from Git tracking without rewriting history. Until then, do not put real user data in this directory.
+
+### Documentation reconciliation completed
+
+Current V1 authority overlays were added while preserving historical implementation content:
+
+- `docs/architecture/ARCHITECTURE.md`: current product, identity, agreement, release, escrow, fee and dispute authority added; older architecture details explicitly labelled as a Phase 1 snapshot.
+- `docs/architecture/DECISIONS.md`: current owner-approved decision overlay added above historical ADRs.
+- `docs/architecture/ROADMAP.md`: explicitly marked superseded; historical fee, timeout and release descriptions are called out as obsolete.
+- `backend/README.md`: current backend/product authority added; old endpoint and lifecycle material labelled historical.
+- `docs/DEVELOPER_PLAYBOOK.md`: Bun lockfile policy and external-review verification dependencies recorded.
+- Existing banners remain in `docs/DEPLOYMENT_AND_WALLETS.md`, `docs/CLOUDFLARE_MIGRATION.md`, and `docs/phases/PHASE-1.md`, preserving those as historical/deferred records.
+
+### Boardy review received
+
+Boardy replied in the existing Gmail thread on 7 December 2026 at 15:20 UTC. It agrees with the owner-approved two-party model (client signs approval; freelancer separately signs release) and does not recommend changing that decision.
+
+Additional review findings are now represented in `plan2.md` and the Developer Playbook:
+
+- The deployer identity and signer must be proven from the returned transaction/XDR; no platform signing key is permitted. The choice of which participant deploys remains an owner-level decision before Phase 2 implementation.
+- Pin the returned escrow instance per agreement and prove a timed-out deployment retry cannot create a second escrow.
+- Verify the platform fee destination, asset trustline, deployment configuration, token transfers and before/after balances.
+- A fresh Testnet wallet needs XLM and the relevant test-asset trustline before it can fund.
+- Email invitations require a real provider and sending-domain configuration, including SPF, DKIM, DMARC and bounce/delivery handling.
+- The reviewed provider role model reportedly prevents the dispute resolver from opening a dispute. The no-party-acts case must be documented, including the possibility that funds remain locked if the deployed contract offers no recovery path.
+- The post-funding dissatisfied-client path must be explicitly decided; funded terms remain immutable.
+- The accepted agreement version/hash should be anchored at funding in a supported transaction memo or escrow metadata field and reconciled against chain state.
+- Independent acceptance must be a cold run by a second actor, not self-certified by the implementing agent.
+
+Boardy stated that it sent the requested build log by X DM. Receipt of that DM has not been independently verified here.
+
+### Vercel and GitHub status re-check
+
+- Vercel deployment history was re-read after the documentation commits.
+- The history still contains nine deployment records: one workspace preview tied to the initial plan commit `f7e7a927`, and eight production deployments tied to `main`.
+- No additional workspace preview deployment appeared after the later documentation commits. No new production deployment appeared.
+- GitHub combined commit status for the current documentation head returned no status checks. This is not a test pass.
+- Both `main` and `workspace` remain unprotected based on the previous inspection. The GitHub connector could not read the branch-protection endpoint in this check (403), so current protection state was not independently refreshed. No repository settings were changed.
+- The project-level Vercel preview-disable setting is not exposed by the read response. The absence of additional previews after subsequent commits is behavioural evidence, not direct read-back of the setting. Reconfirm in the dashboard when at the PC.
+
+### Checks still not executed
+
+| Check | Current result |
+|---|---|
+| Repository structure and source mapping | Inspected remotely |
+| Package manager/lockfile inventory | Inspected; Bun selected from repository evidence |
+| Current test-file inventory | Seven top-level test files found |
+| `bun install --frozen-lockfile` | Not run |
+| Runtime Node/Bun version verification | Not run |
+| `npm run lint` / `bun run lint` | Not run |
+| `npm test` / `bun test` | Not run |
+| `npm run build` / `bun run build` | Not run |
+| Local app smoke test | Not run |
+| Live Privy email OTP and Google sign-in | Not verified |
+| Trustless Work Testnet deployment/funding/approval/release | Not verified |
+| Cloudflare remote configuration/migrations | Deferred; no changes made |
+
+### Phase 0 status
+
+**Phase 0 remains IN PROGRESS, not VERIFIED.** Documentation reconciliation has materially advanced, but the exit gate cannot pass until the local frozen-lockfile install, lint, test, build and smoke checks are executed against the current `workspace` head, the tracked `.data` handling is safely resolved, and the playbook is checked against the runnable local environment. Do not proceed to Phase 1 implementation as though the baseline were reproducible until those checks pass.
