@@ -1,3 +1,7 @@
+> **Operational caution:** This document records an earlier deployment and wallet-capability snapshot. Re-verify all environment, provider and runtime claims before use. Cloudflare control-plane work and deployments are currently deferred; this document is not authorisation to run remote migrations, change secrets, or deploy. Follow [plan2.md](../plan2.md) for current execution boundaries.
+
+---
+
 # TrustFlow Deployment, Single-Process Persistence & Wallet Compatibility Guide
 
 This document records TrustFlow's Phase 2 operational constraints, SEP-53 domain configuration requirements, and verified Stellar external wallet capabilities.
