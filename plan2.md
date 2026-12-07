@@ -140,6 +140,18 @@ Required behaviours to design and test:
 
 **Objective:** Establish a reliable understanding of the existing codebase and document how future contributors can work safely.
 
+### Phase 0 status snapshot — 7 December 2026
+
+| Task | Status | Evidence / remaining gate |
+|---|---|---|
+| 0.1 Repository baseline | **IN PROGRESS** | Remote repository, branch, source tree, package scripts, lockfile, tracked data and Vercel history inspected. Local install, lint, tests, build and smoke checks remain unrun. |
+| 0.2 Architecture and behaviour map | **IN PROGRESS** | Local/Worker runtime boundaries, auth, agreement persistence, escrow stubs and UI gaps mapped from source. Full runnable flow tracing and live capability checks remain unverified. |
+| 0.3 Developer playbook | **IN PROGRESS** | Playbook exists and has been updated against source and review findings. It has not yet been validated by a local setup/run or a second developer. |
+| 0.4 Verification records and documentation | **IN PROGRESS** | Historical docs now carry current-authority overlays; a Phase 0 follow-up log is committed. Per-task runtime evidence and the full Phase 0 exit gate remain open. |
+
+**Phase 0 is not complete.** Do not start Phase 1 implementation as though the baseline is reproducible until the local checks and remaining data-safety review pass. Remote source inspection is useful evidence, but it is not a substitute for running the repository.
+
+
 ### 0.1 Establish the repository baseline
 
 - [ ] Confirm repository, branch, latest commit, working tree, and existing contributors.
@@ -193,10 +205,10 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial sou
 
 ### 0.4 Establish task-level verification records
 
-- [ ] Reconcile the existing architecture and deployment documents with the playbook, preserving historical records while correcting current guidance and linking to `plan2.md`.
-- [ ] Add a concise verification log section to this plan or a linked repository document.
+- [x] Reconcile the existing architecture and deployment documents with the playbook, preserving historical records while correcting current guidance and linking to `plan2.md`. Historical deployment/Cloudflare/Phase 1 guides remain explicitly deferred or archival.
+- [x] Add a concise verification log section to this plan or a linked repository document (`docs/verification/PHASE0-BASELINE.md`).
 - [ ] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks.
-- [ ] Keep product decisions separate from technical assumptions and observed facts.
+- [x] Keep product decisions separate from technical assumptions and observed facts; Boardy review findings are recorded as requirements, not owner-approved product changes.
 - [ ] Record external review findings separately from owner-approved decisions; a reviewer recommendation must not silently change user rights, signing roles, fees, or custody.
 
 **Phase 0 exit gate:** Baseline is reproducible; architecture and existing documentation are mapped; developer playbook is verified against the local runnable baseline; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel preview deployments remain disabled for workspace commits.
