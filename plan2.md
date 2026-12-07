@@ -91,6 +91,7 @@ These are decisions, not open questions.
 - The founder is the initial human dispute reviewer during early access, under a documented, consistently applied process.
 - AI may organise and summarise submitted evidence, but must never decide disputes, approve work, or release funds.
 - No claim that smart contracts automatically resolve disputes.
+- Do not promise deadline-triggered or automatic timeout refunds. Boardy’s review of the Trustless Work V1 reference says that V1 has no timeout/expiry action; this remains to be verified against the exact deployed Testnet contract/API before any public claim or implementation assumption.
 - Marketplace integration, participant discovery, usernames, in-app chat, Mainnet, Nigerian bank off-ramp, and custom escrow contracts are deferred.
 
 ---
