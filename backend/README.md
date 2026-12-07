@@ -2,7 +2,27 @@
 
 ---
 
-# TrustFlow — Backend Architecture & Integration Specification
+# Current V1 backend authority overlay (owner-approved 7 December 2026)
+
+This overlay states the current product and integration boundaries. It is not a claim that the required workflows have already been implemented.
+
+- One TrustFlow app serves clients and freelancers; either may initiate an agreement. No V1 chat, usernames, public participant directory or marketplace.
+- Privy DID is the canonical account identity. Verified email addresses and verified embedded/linked Stellar wallets are linked identifiers; no automatic account merge based only on a matching email or wallet string.
+- Privy email OTP and Google sign-in are the intended authentication methods. Live configured-environment verification is still pending.
+- Email is the normal invitation method. Recipient lookup may accept verified email or a Stellar address only when it resolves to an account with verified wallet ownership. Invitations require intended-email matching, single-use claim, expiry, revocation, resend and recovery.
+- Both parties accept the same immutable agreement version/hash. Pre-funding changes create a new version and require fresh acceptance. Funded terms cannot be edited.
+- The client signs approval; the freelancer separately signs release/claim. Do not collapse these into one approver action and do not introduce a TrustFlow platform signing key.
+- Trustless Work V1 on Stellar Testnet is the only selected V1 escrow authority. The custom contract under `contracts/trustflow-escrow/` is deferred and must not be used as the V1 source of financial truth.
+- Agreed job value equals escrow funding amount; no gross-up. The intended 1% platform fee and 0.3% protocol fee, if applicable, are deducted from escrow on release. At $500, intended fees are $5 and $1.50, leaving $493.50. Actual Testnet distribution remains unverified until transaction evidence exists.
+- Stellar network fees in XLM are separate and paid by the transaction signer unless sponsorship is proven.
+- The founder is the initial human dispute reviewer. AI may organise/summarise evidence only; it cannot adjudicate or initiate a release. No automatic timeout refund or automatic dispute resolution may be promised unless proven in the deployed contract.
+- No Mainnet or real-money launch is authorised by this document.
+
+The remainder of this README is a **historical backend implementation/specification snapshot**. Endpoint tables, role mappings, lifecycle descriptions, environment names and planned integration details below are not authoritative where they conflict with [plan2.md](../plan2.md) or [the Developer Playbook](../docs/DEVELOPER_PLAYBOOK.md). Verify current routes and source before using any endpoint as a live contract.
+
+---
+
+# Historical backend architecture and integration snapshot
 
 This directory (`/backend`) constitutes the isolated, modular backend layer for **TrustFlow**, an AI-assisted universal escrow and conditional payments application on Stellar.
 
