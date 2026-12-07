@@ -189,7 +189,7 @@ This addendum records work performed after the original source-only baseline rev
 - Product code baseline remains `d78975eb4c5f9e4be73f4c13e950955c71c0c906`; all follow-up commits listed below are documentation-only.
 - Follow-up commits: `a4cd2f8` (execution gates updated from Boardy review), `d437f67` (developer playbook review dependencies), `78b4bc6` (architecture V1 authority overlay), `f5b6ba3` (backend README V1 authority overlay), `07732a2` (current ADR decision overlay), `3bda841` (Bun package-manager guidance), and `2321040` (superseded roadmap warning).
 - No application source, schema, migration, runtime configuration, or frontend files were changed in these commits.
-- The repository contains seven top-level `tests/*.test.ts` files. Their presence is verified; test execution is not.
+- The repository contains six top-level `tests/*.test.ts` files. Their presence is verified; test execution is not.
 - `package.json` has no `packageManager` or `engines` field. `bun.lock` is the only lockfile. Bun is recorded as the canonical package/lockfile manager based on repository evidence; exact Bun/Node versions and a frozen-lockfile install remain to be verified locally.
 - The test script uses `tsx --test tests/**/*.test.ts`. Verify the exact discovered test count during local execution; do not accept a zero-test run as a pass.
 
@@ -199,6 +199,7 @@ This addendum records work performed after the original source-only baseline rev
 - The previous audit inspected these records and classified them as synthetic development sandbox fixtures, not production user data.
 - `.data/` remains tracked and is not covered by `.gitignore`. It is also the default local runtime persistence path.
 - No fixture migration or untracking was performed. Before changing it, inspect all fixture consumers and move any required fixtures into a dedicated test-fixture location; then ignore runtime `.data/` and remove the runtime directory from Git tracking without rewriting history. Until then, do not put real user data in this directory.
+- A source scan of the six current test files found no references to the tracked `.data` path or the sample record IDs. The local runtime configuration still defaults to `.data`, so the tracked files act as initial runtime state when present; whether that seed state is intentionally relied on by the local demo must be confirmed before untracking it.
 
 ### Documentation reconciliation completed
 
@@ -244,7 +245,7 @@ Boardy stated that it sent the requested build log by X DM. Receipt of that DM h
 |---|---|
 | Repository structure and source mapping | Inspected remotely |
 | Package manager/lockfile inventory | Inspected; Bun selected from repository evidence |
-| Current test-file inventory | Seven top-level test files found |
+| Current test-file inventory | Six top-level test files found |
 | `bun install --frozen-lockfile` | Not run |
 | Runtime Node/Bun version verification | Not run |
 | `npm run lint` / `bun run lint` | Not run |
