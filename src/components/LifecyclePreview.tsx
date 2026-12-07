@@ -22,7 +22,7 @@ export const LIFECYCLE_PREVIEW_SCENARIOS: PreviewScenario[] = [
     category: "The intended journey",
     title: "A successful agreement, from start to finish",
     status: "unproven",
-    summary: "Both people agree on one version. The client funds the escrow, the freelancer delivers, the client approves, and the freelancer separately signs the release.",
+    summary: "The client sends an email invitation. Both people accept one version. The client funds the escrow, the freelancer delivers, the client approves, and the freelancer separately signs the release.",
     whatYouSee: "A clear agreement, a verified funding state, work submitted for review, client approval, then a separate freelancer release action.",
     funds: "This is the intended flow, not a live transaction. The current app does not execute Trustless Work funding or release.",
     next: "The client and freelancer each take their own signing action when the relevant step is available.",
