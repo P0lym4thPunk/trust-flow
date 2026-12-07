@@ -141,27 +141,27 @@ Required behaviours to design and test:
 
 **Objective:** Establish a reliable understanding of the existing codebase and document how future contributors can work safely.
 
-### Phase 0 status snapshot — 7 December 2026
+### Phase 0 status snapshot — 7 December 2026 (updated after sandbox verification)
 
 | Task | Status | Evidence / remaining gate |
 |---|---|---|
-| 0.1 Repository baseline | **IN PROGRESS** | Remote repository, branch, source tree, package scripts, lockfile, tracked data and Vercel history inspected. Local install, lint, tests, build and smoke checks remain unrun. |
-| 0.2 Architecture and behaviour map | **IN PROGRESS** | Local/Worker runtime boundaries, auth, agreement persistence, escrow stubs and UI gaps mapped from source. Full runnable flow tracing and live capability checks remain unverified. |
-| 0.3 Developer playbook | **IN PROGRESS** | Playbook exists and has been updated against source and review findings. It has not yet been validated by a local setup/run or a second developer. |
-| 0.4 Verification records and documentation | **IN PROGRESS** | Historical docs now carry current-authority overlays; a Phase 0 follow-up log is committed. Per-task runtime evidence and the full Phase 0 exit gate remain open. |
+| 0.1 Repository baseline | **VERIFIED** | Clean frozen-lockfile install, Node 22.23.5/Bun 1.4.5, lint, build, 72/72 tests and fresh local HTTP smoke check passed in the isolated sandbox. Tracked `.data` runtime records removed and `.data/` ignored. |
+| 0.2 Architecture and behaviour map | **IN PROGRESS** | Local/Worker boundaries and major source paths mapped; complete UI-to-API lifecycle map and live configured-provider checks remain open. |
+| 0.3 Developer playbook | **IN PROGRESS** | Updated with the verified environment and command order. A clean, separate setup run and second-person review remain outstanding. |
+| 0.4 Verification records and documentation | **VERIFIED** | Current V1 overlays, historical-document reconciliation, source audit and executable baseline evidence are recorded in the Phase 0 report. |
 
-**Phase 0 is not complete.** Do not start Phase 1 implementation as though the baseline is reproducible until the local checks and remaining data-safety review pass. Remote source inspection is useful evidence, but it is not a substitute for running the repository.
+**Phase 0 remains IN PROGRESS.** Task 0.1 and 0.4 are verified. Task 0.2 architecture/lifecycle mapping and Task 0.3 clean setup/playbook review still need completion before Phase 1 begins.
 
 
 ### 0.1 Establish the repository baseline
 
-- [ ] Confirm repository, branch, latest remote commit, local working tree, and existing contributors. Remote repository/branch/head and contributor context are recorded; the local working tree cannot be observed through the GitHub source connector.
+- [x] Confirm repository, branch, latest remote commit, local working tree, and existing contributors in the isolated Vercel Sandbox. The verified source baseline is `c3019de8c32fa71326d52b59d9c35dc88587f254`; the sandbox uses the `workspace` branch.
 - [x] Inspect top-level files and project structure; identify frontend, backend, Worker runtime, local runtime, migrations, tests, and deployment docs.
-- [x] Record package manager, Node version requirements, scripts, build tooling, and test tooling. `bun.lock` is currently the only lockfile; `package.json` has no `packageManager` or `engines` pin. Bun is the canonical lockfile manager by repository evidence; Node 22 is the expected runtime generation, but exact Bun/Node versions and the frozen-lockfile install remain to be verified locally.
-- [ ] Run baseline lint, tests, and build without changing code.
-- [ ] Record failures that already exist before implementation begins.
+- [x] Record package manager, Node version requirements, scripts, build tooling, and test tooling. `bun.lock` is the only lockfile; verified with Node `22.23.5`, Bun `1.4.5` and `bun install --frozen-lockfile`. Versions are observed, not yet pinned in `package.json`.
+- [x] Run baseline lint, build, and tests without changing application source. Verified order: `bun run lint`, `bun run build`, then `bun run test` (the test suite requires generated `dist/` artifacts).
+- [x] Record pre-existing warnings and the initial test-ordering failure. Sequential build-then-test passes; details are in `docs/verification/PHASE0-BASELINE.md`.
 - [x] Inspect Git history for accidental secrets and sensitive data files. The previous reachable-history review found no committed `.env`/`.env.local` files in its inspected scope; this is not a full automated secret scan. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
-- [x] Inspect committed `.data` content for personal, wallet, or user data. The current snapshot contains synthetic sandbox/sample records (one agreement, one user, no sessions), not production user data. `.data` is also the runtime persistence path and is tracked; safe fixture migration/untracking remains open before real user data is ever stored there.
+- [x] Inspect committed `.data` content and consumers. The one user and one agreement were synthetic; no code or tests consumed them as fixtures. Removed all three tracked runtime JSON files and added `.data/` to `.gitignore`; runtime storage still creates the directory when needed.
 - [x] Inspect Vercel project settings and deployment history. The history confirms `main` is the production branch and no additional workspace preview appeared after the initial plan preview. The preview-disable setting itself is not exposed by the project read response; behaviour is checked, direct dashboard confirmation remains pending. Do not create a test commit solely to check this.
 - [x] Record current branch protection: `main` and `workspace` are unprotected with no required status checks. Record contributor/ownership situation as observations only; do not change repository settings.
 - [x] Record the unprotected `main` branch as a production-risk item owned by the product owner; do not change branch protection until the owner is at their PC and explicitly approves it.
@@ -208,9 +208,9 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial sou
 
 - [x] Reconcile the existing architecture and deployment documents with the playbook, preserving historical records while correcting current guidance and linking to `plan2.md`. Historical deployment/Cloudflare/Phase 1 guides remain explicitly deferred or archival.
 - [x] Add a concise verification log section to this plan or a linked repository document (`docs/verification/PHASE0-BASELINE.md`).
-- [ ] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks.
+- [x] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks in `docs/verification/PHASE0-BASELINE.md`.
 - [x] Keep product decisions separate from technical assumptions and observed facts; Boardy review findings are recorded as requirements, not owner-approved product changes.
-- [ ] Record external review findings separately from owner-approved decisions; a reviewer recommendation must not silently change user rights, signing roles, fees, or custody.
+- [x] Record external review findings separately from owner-approved decisions; reviewer recommendations are labelled as verification dependencies and do not change user rights, signing roles, fees, or custody.
 
 **Phase 0 exit gate:** Baseline is reproducible; architecture and existing documentation are mapped; developer playbook is verified against the local runnable baseline; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel preview deployments remain disabled for workspace commits.
 
