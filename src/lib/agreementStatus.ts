@@ -39,7 +39,7 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
     return {
       key: "cancelled",
       label: "Cancelled",
-      summary: "This agreement was cancelled before completion.",
+      summary: "The agreement is marked cancelled in TrustFlow.",
       tone: "neutral",
       isSimulatedTx,
       isDeadlinePassed: false,
@@ -50,7 +50,9 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
     return {
       key: "refunded",
       label: "Refunded",
-      summary: "Funds were returned to the client.",
+      summary: isSimulatedTx
+        ? "Recorded as refunded in the test workspace simulation; no real funds moved."
+        : "Marked refunded in app state; verify the on-chain transaction before treating funds as returned.",
       tone: "neutral",
       isSimulatedTx,
       isDeadlinePassed: false,
@@ -63,7 +65,7 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
     return {
       key: "dispute_cancel",
       label: "Cancellation requested",
-      summary: `The ${initiator} requested cancellation. Funds stay held until both sides confirm or resolve.`,
+      summary: `The ${initiator} requested cancellation. This is not a dispute decision or refund; on-chain recovery is not verified.`,
       tone: "rose",
       isSimulatedTx,
       isDeadlinePassed,
@@ -75,8 +77,8 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
       key: "released",
       label: "Payment released",
       summary: isSimulatedTx
-        ? "Recorded as released in test workspace simulation."
-        : "Payment has been released to the recipient.",
+        ? "Recorded as released in the test workspace simulation; no real funds moved."
+        : "Marked released in app state; verify the on-chain transaction before treating payment as complete.",
       tone: "emerald",
       isSimulatedTx,
       isDeadlinePassed: false,
@@ -87,7 +89,7 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
     return {
       key: "approved",
       label: "Approved · Release pending",
-      summary: "Work has been approved and is ready for final payment release.",
+      summary: "Client approval is recorded in TrustFlow. Freelancer release/claim is still pending; payment is not complete.",
       tone: "emerald",
       isSimulatedTx,
       isDeadlinePassed,
@@ -110,7 +112,7 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
       return {
         key: "work_rejected",
         label: "Changes requested",
-        summary: "Client requested revisions to submitted work. Funds remain secured.",
+        summary: "Client requested revisions to submitted work. This is an off-chain status, not proof that escrow funds are held.",
         tone: "rose",
         isSimulatedTx,
         isDeadlinePassed,
@@ -119,10 +121,10 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
 
     return {
       key: "funded",
-      label: "Funds secured · Work in progress",
+      label: "Funding recorded · Work in progress",
       summary: isSimulatedTx
-        ? "Marked as funded in test workspace simulation."
-        : "Payment is secured while work is underway.",
+        ? "Marked as funded in the test workspace simulation; no real funds moved."
+        : "Marked funded in app state; verify the on-chain escrow before treating funds as secured.",
       tone: "purple",
       isSimulatedTx,
       isDeadlinePassed,
@@ -148,7 +150,7 @@ export function getAgreementVisualStatus(agreement: AgreementRecord): AgreementV
     return {
       key: "awaiting_funding",
       label: "Accepted · Awaiting funding",
-      summary: "Both parties accepted the terms. On-chain funding is scheduled for Phase 2.",
+      summary: "Both parties accepted the terms. No funds have moved yet; on-chain funding is not available in this build.",
       tone: "amber",
       isSimulatedTx,
       isDeadlinePassed,
