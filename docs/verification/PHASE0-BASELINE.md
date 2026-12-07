@@ -19,6 +19,7 @@ This report records observed repository facts, not intended future behaviour. Fo
 - Working branch: `workspace`.
 - The code baseline before this documentation work was commit `d78975e` (Privy-only auth refactor).
 - The plan and playbook were added to `workspace`; no source application files were changed in this documentation pass.
+- Both `main` and `workspace` currently have branch protection disabled, with no required status checks. This is recorded as a governance risk only; repository protection settings were not changed.
 - No root `README.md` was present in the inspected root listing.
 - No `.github/workflows/` directory was present in the inspected root listing, so no repository CI workflow was found in that location.
 - The repository contains `bun.lock` and `package.json`; no npm lockfile appeared in the root listing. The canonical install/package-manager convention is not yet documented and should be settled before onboarding contributors. Do not create a second lockfile casually.
@@ -141,7 +142,7 @@ Preserve historical implementation records. Reconcile current operational guidan
 - No production deployment was triggered by the documentation commits.
 - The Vercel read tool does not expose the preview-disable flag in its project response, so the strongest available confirmation is the successful settings update plus the absence of new preview deployments after later commits. Confirm the setting in the Vercel dashboard when convenient.
 
-**Important:** The initial plan commit did create a preview deployment. This was not intended. It was not a production deployment and did not change the production branch or custom domain. Future workspace commits are currently not producing previews.
+**Important:** The initial plan commit did create a preview deployment. This was not intended. It was not a production deployment and did not change the production branch or custom domain. Future workspace commits are currently not producing previews. Commits to `main` remain a separate production risk because `main` is the production branch and is not protected; no changes were made to it.
 
 ## 10. Verification commands and current status
 
