@@ -172,7 +172,7 @@ Required behaviours to design and test:
 ### 0.2 Map the current architecture and actual behaviour
 
 - [x] Trace frontend routes, auth state, account loading, wallet loading, and application navigation. Source map recorded in `docs/DEVELOPER_PLAYBOOK.md`.
-- [x] Trace backend entry points for both Worker and local Express runtimes from source. Local runtime execution remains unverified.
+- [x] Trace backend entry points for both Worker and local Express runtimes from source. Local Express + Vite runtime smoke passed on Node 22.23.5 (landing page and capabilities endpoint HTTP 200).
 - [x] Map API routes to controllers, services, adapters, persistence, and tests for both Express and Worker runtimes. Source map recorded in `docs/DEVELOPER_PLAYBOOK.md`.
 - [x] Identify D1 and local JSON persistence boundaries and the source of truth for each domain from source.
 - [x] Inspect current agreement schema, version/hash logic, acceptance flags, activity history, and cancellation behaviour from source and migrations.
@@ -223,7 +223,7 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial sou
 - [x] Keep product decisions separate from technical assumptions and observed facts; Boardy review findings are recorded as requirements, not owner-approved product changes.
 - [x] Record external review findings separately from owner-approved decisions; reviewer recommendations are labelled as verification dependencies and do not change user rights, signing roles, fees, or custody.
 
-**Phase 0 exit gate:** Baseline is reproducible; architecture and existing documentation are mapped; developer playbook is verified against the local runnable baseline; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel preview deployments remain disabled for workspace commits.
+**Phase 0 exit gate:** PASSED. Baseline is reproducible; architecture and existing documentation are mapped; the developer playbook passed a separate clean-clone setup/test run; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel deployment history shows no new preview from workspace commits after the original plan preview. Direct dashboard read-back of the preview-disable setting and branch-protection changes remain deferred until the owner is at their PC.
 
 ---
 
