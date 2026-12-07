@@ -99,6 +99,36 @@ There are two runtime paths. Do not confuse them.
 
 The Worker and local Express runtimes share domain services but use different persistence adapters and runtime configuration. A test against the file repository does not prove D1 behaviour; a D1 test does not prove a deployed Worker is configured correctly.
 
+### Frontend-to-backend request map
+
+- React mounts through `src/main.tsx` into `src/App.tsx`. App owns the landing/app switch, active tab, selected agreement, current agreement list and top-level wallet picker.
+- Unauthenticated/early-entry view: `LandingPage`. Authenticated app view: `NavigationShell`, with Workspace, My payments, In progress and Completed tabs. Selecting an agreement opens `AgreementDetailRoom`; Workspace uses `ConversationalWorkspace`; list tabs use `AgreementListView`.
+- `AuthProvider` / `AuthContext` owns the `PrivyLifecycleController`. It loads capabilities, restores a stored TrustFlow session through `GET /api/auth/me`, and exposes `authenticatedFetch` to attach the TrustFlow Bearer token and perform guarded 401 recovery.
+- After authentication, `App.tsx` loads the current user's agreements with `GET /api/agreements`. Agreement creation in `ConversationalWorkspace` posts to `POST /api/agreements`. AI drafting and clarity checks call `POST /api/ai/draft` and `POST /api/ai/check`.
+- `AgreementDetailRoom` posts lifecycle actions to `/api/agreements/:id/accept`, `request-changes`, `fulfil`, `approve`, `cancel-request`, `cancel-withdraw` and `cancel-confirm`. It sends `expectedVersion` on each mutation and sends the displayed canonical hash on acceptance.
+- No email invitation endpoint or email delivery integration is present in the current route set. The current agreement composer validates a Stellar address for the counterparty; this is not the owner-approved email-first recipient experience.
+- No freelancer release/claim action is currently wired from the agreement detail UI. The UI describes settlement as pending Phase 2; backend fund/release/refund execution routes return 501.
+
+### Backend composition and route map
+
+- Local Express: `server.ts` mounts `createApiModule()` under `/api`. `backend/src/index.ts` composes file repositories, services, adapters and Express routers.
+- Worker: `backend/src/worker/index.ts` handles the Fetch request and static `ASSETS` binding; `backend/src/worker/app.ts` composes services and D1 repositories; `backend/src/worker/router.ts` implements the API routing separately from Express. Keep both route implementations behaviourally aligned.
+- Auth routes: capabilities; Privy sync; development sandbox login; session restore/logout; SEP-53 external wallet challenge/verify/unlink. Capabilities and session restore are readable without a valid session; protected wallet operations require authentication. Privy sync verifies the provider token in the service. Sandbox login is rejected in production by the service configuration.
+- Agreement routes: authenticated list/get/create, acceptance, pre-funding changes, fulfilment submission, approval and cancellation request/withdraw/confirm. Funding, release and refund are explicit 501 gates.
+- AI routes: authenticated model info, draft and check. AI is a drafting/clarity aid, not an agreement signer, dispute adjudicator or fund controller.
+- Escrow routes: authenticated prepare/fund/fulfil/release stubs return 501. The transaction-hash verification helper queries Stellar Horizon; it does not prove Trustless Work escrow creation, funding, approval or release.
+- Tests are organised across six files: Worker/D1 repositories and runtime; counterparty acceptance/hash; frontend Privy lifecycle; auth/wallet provisioning; Phase 1 security/lifecycle; and Phase 2 remediation. The current verified test run discovers 72 tests across 22 suites.
+
+### Source behaviour that must not be mistaken for the approved V1 contract
+
+- Creating a `CREATED` agreement currently marks the creator's side (payer or recipient) accepted immediately. The owner-approved V1 requires explicit acceptance by both parties of the same version/hash; creation must not silently stand in for a separate acceptance unless the product owner explicitly changes that rule.
+- The current record stores mutable current terms/hash/version, two acceptance booleans and an activity array. It does not preserve immutable version snapshots or separate per-party acceptance records.
+- The current pre-funding change service rejects an `updatedTerms` payload once either party has accepted (`TERMS_IMMUTABLE_AFTER_ACCEPTANCE`). The owner-approved V1 calls for a new pre-funding version and renewed acceptance; this needs a deliberate implementation change rather than inheriting the current guard.
+- After work submission, the current `request-changes` action lets the approver return the status from `FULFILMENT_SUBMITTED` to `FUNDED` and record a rejection reason, without changing terms. The owner has not yet approved this post-funding rework/rejection path; keep it out of the new V1 flow until decided.
+- `APPROVED` is currently an off-chain database lifecycle status. It is not proof of an on-chain client approval. The separate freelancer release/claim step, idempotent `APPROVED_AWAITING_RELEASE` recovery state and chain reconciliation are not implemented.
+- `DISPUTED` exists in the TypeScript status union, but the current service has no dispute transition/evidence workflow. A cancellation request is not a dispute adjudication or a refund.
+- `READY_FOR_FUNDING` means both acceptance flags are true; it does not mean escrow has been funded. A UI statement that funds are held is not proof of an on-chain escrow in the current stubbed integration.
+
 ---
 
 ## 4. Development commands
