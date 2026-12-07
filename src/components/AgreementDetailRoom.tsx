@@ -60,7 +60,7 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
 
   const steps = [
     { id: "CREATED", label: "Terms agreed" },
-    { id: "FUNDED", label: "Funds secured" },
+    { id: "FUNDED", label: "Funding recorded" },
     { id: "FULFILMENT_SUBMITTED", label: "Work submitted" },
     { id: "RELEASED", label: "Payment released" },
   ];
@@ -381,9 +381,9 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
         <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
           <CalendarClock className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            The target due date has passed. Funds do <strong>not</strong> move automatically at
-            deadlines—complete review, adjust delivery with your counterparty, or use mutual
-            cancellation below.
+            The target due date has passed. A deadline does not move or refund funds. Contact
+            your counterparty and follow the agreed review process; automatic timeout refunds and
+            post-funding recovery are not available in this build.
           </span>
         </div>
       )}
@@ -399,23 +399,28 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
                 {agreement.cancelRequest === "REQUESTED_BY_PAYER" ? "client" : "recipient"}
               </h3>
               <p className="text-[var(--tf-muted)] leading-relaxed">
-                Funds stay held while unresolved. TrustFlow&apos;s AI helper cannot decide
-                disputes or move funds automatically—both parties must agree or await future
-                human dispute resolution.
+                This is a cancellation request, not a dispute decision or refund. The current
+                build does not verify that funds are held or provide an on-chain recovery action.
+                AI cannot decide disputes or authorize financial releases.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pl-6">
-            {isRequestedByOtherParty && (
+            {isRequestedByOtherParty && !isFundedStage && (
               <button
                 type="button"
                 onClick={handleConfirmCancellation}
                 disabled={actionLoading}
                 className="px-4 min-h-[38px] text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
               >
-                {isFundedStage ? "Confirm cancellation & record refund" : "Confirm cancellation"}
+                Confirm cancellation
               </button>
+            )}
+            {isRequestedByOtherParty && isFundedStage && (
+              <p className="pl-6 text-xs text-[var(--tf-muted)] leading-relaxed">
+                Post-funding cancellation or refund recovery is not available in this build. Do not assume funds are held or returned.
+              </p>
             )}
             {isRequestedByCurrentUser && (
               <button
@@ -555,7 +560,7 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
                   {agreement.rejectionReason}
                 </p>
                 <p className="text-[11px] text-[var(--tf-muted)]">
-                  Funds remain held safely while the updated work is prepared.
+                  This is an off-chain work status; it does not verify that escrow funds are held.
                 </p>
               </div>
             )}
@@ -564,12 +569,12 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
               <h3 className="font-semibold text-sm text-slate-950 dark:text-white">
                 {agreement.rejectionReason
                   ? "Submit revised work"
-                  : "Funds secured · Work in progress"}
+                  : "Funding recorded · Work in progress"}
               </h3>
               <p className="text-xs text-[var(--tf-muted)] mt-1 leading-relaxed">
                 {agreement.rejectionReason
                   ? "Share the updated delivery link or revision notes for review."
-                  : "Funds are held while work is underway. Submit your delivery notes or link when complete."}
+                  : "This app status does not verify on-chain funding. Submit your delivery notes or link when complete."}
               </p>
             </div>
 
@@ -706,8 +711,8 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
               </div>
             ) : (
               <p className="text-xs text-[var(--tf-muted)]">
-                Waiting for reviewer ({formatAddress(agreement.terms.approver)}) on-chain settlement
-                in Phase 2.
+                Client approval is recorded in TrustFlow. The freelancer release/claim step is
+                not available yet, so payment is not complete.
               </p>
             )}
           </div>
@@ -770,14 +775,18 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
           </div>
         )}
 
-        {/* Secondary Cancellation Action for Active Parties */}
+        {/* Cancellation is available only before funding in the current app */}
         {(isPayer || isRecipient) &&
           !isTerminalClosed &&
           agreement.status !== "RELEASED" &&
           agreement.status !== "DRAFT" &&
           (!agreement.cancelRequest || agreement.cancelRequest === "NONE") && (
             <div className="pt-3 border-t border-[var(--tf-border)]">
-              {!showCancelConfirm ? (
+              {isFundedStage ? (
+                <p className="text-xs text-[var(--tf-muted)] leading-relaxed">
+                  Post-funding cancellation and refund recovery are not available in this build. Do not assume funds are held or can be returned.
+                </p>
+              ) : !showCancelConfirm ? (
                 <button
                   type="button"
                   onClick={() => setShowCancelConfirm(true)}
@@ -788,8 +797,7 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
               ) : (
                 <div className="p-3.5 rounded-xl bg-[var(--tf-surface-subtle)] border border-[var(--tf-border)] space-y-2.5">
                   <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
-                    Requesting cancellation flags this agreement so both sides can agree to close
-                    or refund. Funds stay held until both sides confirm.
+                    This records a pre-funding cancellation request only. It does not move or refund funds.
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -919,8 +927,8 @@ export const AgreementDetailRoom: React.FC<AgreementDetailRoomProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[var(--tf-muted)] block mb-0.5">Platform fee</span>
-                <span className="text-slate-800 dark:text-slate-200">1% (paid by funder)</span>
+                <span className="text-[var(--tf-muted)] block mb-0.5">Intended fee model</span>
+                <span className="text-slate-800 dark:text-slate-200">1% platform + 0.3% protocol if applicable, deducted from escrow on release. Not live or Testnet-verified.</span>
               </div>
             </div>
           </div>
