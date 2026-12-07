@@ -103,7 +103,7 @@ The Worker and local Express runtimes share domain services but use different pe
 
 ## 4. Development commands
 
-The current `package.json` defines the following scripts. The root has `bun.lock` as its only lockfile; `package.json` has no `packageManager` or `engines` field. Treat Bun as the current lockfile owner and do not create a competing `package-lock.json`. The exact Bun and Node versions still need to be pinned after a local frozen-lockfile install and runtime verification. No dependency installation or baseline command has been run against the current workspace head in this remote source-only audit.
+The current `package.json` defines the following scripts. The root has `bun.lock` as its only lockfile; `package.json` has no `packageManager` or `engines` field. **Bun is the repository's canonical package/lockfile manager by current repository evidence**: use Bun for dependency installation and lockfile updates, and do not create a competing `package-lock.json`. The exact Bun and Node versions still need to be pinned after a local frozen-lockfile install and runtime verification. Node 22 is the implementation's expected runtime generation (the source/ADR uses Node 22 APIs and the project has Node 22 type definitions), but `package.json` does not enforce it. No dependency installation or baseline command has been run against the current workspace head in this remote source-only audit.
 
 The current `package.json` defines:
 
