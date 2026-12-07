@@ -274,3 +274,10 @@ Boardy stated that it sent the requested build log by X DM. Receipt of that DM h
 - The earlier addendum incorrectly stated that there were seven top-level test files. The current GitHub directory listing contains **six**: `cloudflare-worker-d1.test.ts`, `counterparty-acceptance.test.ts`, `frontend-privy-auth.test.ts`, `milestone1-auth-wallet.test.ts`, `phase1-security-and-lifecycle.test.ts`, and `phase2-remediation.test.ts`. The count is corrected above. This is a file inventory only, not a test execution result.
 - The source scan found no references to the tracked `.data` directory or sample record IDs in those six test files. The local runtime still defaults to `.data`; confirm whether the seeded demo state is intentionally relied on before moving/untracking it.
 - After the correction commit, the `workspace` head was `4b47eeb7a7e98bb663bcbbed1cb06f1e4ad17a82`. Vercel still showed nine deployment records and only the original workspace preview at `f7e7a927`; no new preview or production deployment was created. GitHub combined status contained no checks for the correction commit.
+
+
+### Phase 0 checklist update — source-audit tasks
+
+- `plan2.md` now marks the remotely verifiable repository inventory, lockfile/script inventory, historical-doc classification/reconciliation, local-vs-Worker persistence mapping, agreement schema inspection, Trustless Work 501 boundary, known preview-only behaviour, and Vercel deployment-history checks as complete.
+- Tasks requiring the local working tree, actual dependency installation, executable lint/tests/build, live auth, or runtime smoke checks remain open. The current test inventory is six files, not seven.
+- The latest observed `workspace` head before this report update is `73121888e13df486aa6f251ae65b15acadeac832`. Vercel history after that commit still contains nine records, with only the original `workspace` preview at `f7e7a927` and eight `main` production deployments. No new deployment occurred.
