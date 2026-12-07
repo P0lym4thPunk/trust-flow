@@ -10,3 +10,4 @@ coverage/
 .dev.vars*
 *.sqlite
 *.db
+.data/
