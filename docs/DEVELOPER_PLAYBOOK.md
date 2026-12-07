@@ -4,8 +4,8 @@
 **Current working branch:** `workspace`  
 **Repository:** `P0lym4thPunk/trust-flow`  
 **Plan:** [plan2.md](../plan2.md)  
-**Last inspected baseline:** `f7e7a927c0b7a2537663f98ea05028422a4fc74e`  
-**Status:** Documentation reflects the source inspected at this baseline. Local lint/tests have not yet been rerun against this commit.
+**Last verified baseline:** `c3019de8c32fa71326d52b59d9c35dc88587f254`  
+**Status:** The Phase 0 install, lint, build, test suite and local HTTP smoke check have been executed in the isolated Vercel Sandbox. See [the Phase 0 verification report](verification/PHASE0-BASELINE.md). A second-person cold setup remains outstanding.
 
 ---
 
@@ -65,7 +65,7 @@ See [plan2.md](../plan2.md) for the full sequence, checklists, open decisions, a
 | `docs/architecture/` | Existing architecture, decisions and roadmap documents |
 | `docs/phases/` | Historical phase implementation/verification record |
 | `docs/` | Deployment, wallet and Cloudflare operational notes |
-| `.data/` | Local JSON persistence path; currently tracked sandbox/sample data and must not contain real user data |
+| `.data/` | Ignored local JSON persistence path; runtime data must never be committed. It is created automatically when the local repositories initialize. |
 
 The repository currently has no root README. This playbook is the contributor entry point, not a replacement for every specialist document. Existing architecture and deployment documents must be reconciled with current product decisions where they are stale.
 
@@ -103,7 +103,7 @@ The Worker and local Express runtimes share domain services but use different pe
 
 ## 4. Development commands
 
-The current `package.json` defines the following scripts. The root has `bun.lock` as its only lockfile; `package.json` has no `packageManager` or `engines` field. **Bun is the repository's canonical package/lockfile manager by current repository evidence**: use Bun for dependency installation and lockfile updates, and do not create a competing `package-lock.json`. The exact Bun and Node versions still need to be pinned after a local frozen-lockfile install and runtime verification. Node 22 is the implementation's expected runtime generation (the source/ADR uses Node 22 APIs and the project has Node 22 type definitions), but `package.json` does not enforce it. No dependency installation or baseline command has been run against the current workspace head in this remote source-only audit.
+The current `package.json` defines the following scripts. The root has `bun.lock` as its only lockfile; `package.json` has no `packageManager` or `engines` field. **Bun is the repository's canonical package/lockfile manager by repository evidence.** The verified sandbox run used Node `22.23.5` and Bun `1.4.5`; these versions are not yet pinned in `package.json`. Use Bun for dependency installation and lockfile updates, and do not create a competing `package-lock.json`.
 
 The current `package.json` defines:
 
@@ -119,17 +119,20 @@ The current `package.json` defines:
 | `npm run cf:d1:migrate:local` | Applies Wrangler D1 migrations locally |
 | `npm run cf:d1:migrate:remote` | Applies Wrangler D1 migrations remotely |
 
-**Caution:** `npm run build` is a client build; it does not run lint or tests. Run all three checks separately when validating a change:
+**Verification order matters:** the test suite includes a Worker-runtime test that expects generated output under `dist/`. Build before running tests. The verified sequence is:
 
 ```bash
-npm run lint
-npm test
-npm run build
+bun install --frozen-lockfile
+bun run lint
+bun run build
+bun run test
 ```
+
+The baseline run used Node `22.23.5` and Bun `1.4.5`. It completed with lint passing, the Vite/Worker build passing, and 72 tests across 22 suites passing. See the verification report for warnings and the first parallel-run ordering failure.
 
 Do not run remote D1 migrations, `wrangler deploy`, Vercel deployment commands, or other infrastructure-changing commands without explicit authorisation.
 
-The repository's historical `docs/phases/PHASE-1.md` records prior test/build results. Those are historical results, not proof that the current `workspace` baseline still passes. Re-run the commands locally before marking the current baseline verified.
+The repository's historical `docs/phases/PHASE-1.md` remains historical evidence. Current executable results are recorded in [the Phase 0 verification report](verification/PHASE0-BASELINE.md).
 
 ---
 
@@ -248,7 +251,7 @@ The V1 public preview must be read-only and synthetic. It must never create fake
 - Tests should use temporary directories or isolated D1/Miniflare databases; never use production or developer data for destructive tests.
 - Apply schema changes as new forward migrations. Do not rewrite already-applied remote migrations.
 - Do not run remote migration commands without explicit approval.
-- Current `.data` directory is tracked and contains sandbox/sample records. These records appear to be synthetic, but the directory is the runtime persistence path and must never be used for real user data while tracked. Review fixture handling and Git history before any cleanup.
+- The former tracked `.data` directory contained one synthetic sandbox user and one synthetic agreement; no test or application code consumed those files as fixtures. Sandbox personas are defined in `backend/src/services/auth.service.ts`. The three tracked runtime JSON files were removed from Git and `.data/` is now ignored. Do not commit runtime records; use isolated temporary directories for tests.
 
 ---
 
@@ -256,7 +259,7 @@ The V1 public preview must be read-only and synthetic. It must never create fake
 
 - Keep secrets in local ignored environment files or the appropriate runtime secret manager. Never commit values.
 - `.env.example` is a placeholder template, not a source of real credentials.
-- `.gitignore` currently ignores `.env*` except `.env.example`, Wrangler state, databases, logs, build outputs and dependencies. It does not currently ignore `.data/`.
+- `.gitignore` ignores `.env*` except `.env.example`, Wrangler state, databases, logs, build outputs, dependencies and `.data/`.
 - Do not print secret values when inspecting configuration. Names/status only.
 - Enforce authentication and role checks on every agreement and financial endpoint.
 - Verify wallet ownership before linking an external wallet.
