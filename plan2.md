@@ -39,7 +39,7 @@ A phase is not complete until every in-scope task is VERIFIED or explicitly DEFE
 - Resolve decisions in sequence, when they become necessary. Do not ask the owner to approve a large bundle of implementation details in advance.
 - The assistant acts as product/implementation lead and independent reviewer. Do not claim background monitoring.
 - Do not deploy, merge, push to `main`, change production infrastructure, rotate secrets, or perform irreversible operations without explicit approval.
-- Work on `workspace` unless the owner explicitly chooses another branch.
+- Work on `workspace` unless the owner explicitly chooses another branch. Both `main` and `workspace` are currently unprotected and have no required status checks; do not change repository protection settings without explicit owner approval.
 - The Vercel `trust-flow` project is linked to this repository. A workspace commit initially created a preview deployment. Preview deployments were then disabled in Vercel; the subsequent playbook commit created no additional workspace deployment, so the guard has been behaviourally checked. Keep production on `main` untouched and re-check deployment history after future commits.
 - Never request, print, commit, or expose secret values. Inspect secret names only when necessary.
 - Cloudflare account/control-plane work is deferred until the owner is at their PC and explicitly resumes it.
@@ -150,7 +150,7 @@ Required behaviours to design and test:
 - [ ] Inspect Git history for accidental secrets and sensitive data files. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
 - [ ] Inspect committed `.data` content for personal, wallet, or user data. Determine whether it is fixture data or real data. Do not expose it in reports. The current snapshot contains sandbox/sample records, but `.data` is also the runtime persistence path and is tracked; decide safe fixture handling before real user data is ever stored there.
 - [ ] Inspect Vercel project settings and deployment history. Confirm workspace commits do not create preview deployments and `main` remains the production branch. Do not create a test commit solely to check this; use existing settings and deployment history.
-- [ ] Record current branch protection and contributor/ownership situation as observations only. Do not change repository settings.
+- [x] Record current branch protection: `main` and `workspace` are unprotected with no required status checks. Record contributor/ownership situation as observations only; do not change repository settings.
 
 **Acceptance:** A baseline report identifies the exact commit, commands, pass/fail results, repository risks, and known limitations.
 
