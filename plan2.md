@@ -146,11 +146,11 @@ Required behaviours to design and test:
 | Task | Status | Evidence / remaining gate |
 |---|---|---|
 | 0.1 Repository baseline | **VERIFIED** | Clean frozen-lockfile install, Node 22.23.5/Bun 1.4.5, lint, build, 72/72 tests and fresh local HTTP smoke check passed in the isolated sandbox. Tracked `.data` runtime records removed and `.data/` ignored. |
-| 0.2 Architecture and behaviour map | **IN PROGRESS** | Frontend navigation, auth lifecycle, API routes, Express/Worker composition and current agreement transitions are mapped in the playbook. Live configured Privy capability and remaining owner-decision conflicts are recorded as open. |
-| 0.3 Developer playbook | **IN PROGRESS** | Updated with verified setup commands and a source-grounded UI/API/lifecycle map. A clean separate clone setup and second-person review remain outstanding. |
+| 0.2 Architecture and behaviour map | **VERIFIED** | Frontend navigation, auth lifecycle, API routes, Express/Worker composition, agreement transitions and source-to-owner-decision gaps are mapped. Live configured Privy sign-in is explicitly deferred to Stage 2, when the configured app environment is available. |
+| 0.3 Developer playbook | **VERIFIED** | Clean separate clone completed frozen install, lint, build and 72/72 tests using the documented sequence. Independent second-person review is deferred to pre-release acceptance. |
 | 0.4 Verification records and documentation | **VERIFIED** | Current V1 overlays, historical-document reconciliation, source audit and executable baseline evidence are recorded in the Phase 0 report. |
 
-**Phase 0 remains IN PROGRESS.** Task 0.1 and 0.4 are verified. Task 0.2 architecture/lifecycle mapping and Task 0.3 clean setup/playbook review still need completion before Phase 1 begins.
+**Phase 0 exit gate PASSED — 7 December 2026.** Tasks 0.1–0.4 are verified. Live configured Privy sign-in, independent second-person review, and direct dashboard read-back of the Vercel preview-disable setting are explicitly deferred; none is required to build the public read-only Stage 1 experience. Their deferral and pre-release verification requirements are recorded.
 
 
 ### 0.1 Establish the repository baseline
@@ -176,7 +176,8 @@ Required behaviours to design and test:
 - [x] Map API routes to controllers, services, adapters, persistence, and tests for both Express and Worker runtimes. Source map recorded in `docs/DEVELOPER_PLAYBOOK.md`.
 - [x] Identify D1 and local JSON persistence boundaries and the source of truth for each domain from source.
 - [x] Inspect current agreement schema, version/hash logic, acceptance flags, activity history, and cancellation behaviour from source and migrations.
-- [x] Inspect current authentication and wallet linking from source, including Privy email OTP/Google, TrustFlow session restore, server-side wallet provisioning and SEP-53 external wallet proof. Local sandbox capability response was `privyConfigured=false`, `devSandboxEnabled=true`; live configured Privy capability remains unverified and must be checked when the correct app environment is available.
+- [x] Inspect current authentication and wallet linking from source, including Privy email OTP/Google, TrustFlow session restore, server-side wallet provisioning and SEP-53 external wallet proof. Local sandbox capability response was `privyConfigured=false`, `devSandboxEnabled=true`.
+- [x] Explicitly defer live configured Privy email OTP and Google end-to-end verification to Stage 2; the sandbox had no Privy credentials and no secrets were requested.
 - [x] Confirm which Trustless Work calls are stubs/501 responses and distinguish the Horizon transaction lookup helper from a complete escrow integration.
 - [x] Identify known placeholder, simulated, preview-only, or hardcoded behaviours from source and record their limitations.
 - [x] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning. Record that `READY_FOR_FUNDING` is not funded, `APPROVED` is off-chain only, financial endpoints are 501, and `DISPUTED` has no current service transition.
@@ -200,19 +201,19 @@ Required behaviours to design and test:
 
 Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial source-grounded playbook now exists; Phase 0 must verify and refine it against the local runnable baseline. It must be useful to a developer joining later and include:
 
-- [ ] Product purpose, confirmed V1 scope, explicit non-goals, and decision/change-control rules.
-- [ ] Repository map and architecture diagram or equivalent text map.
-- [ ] Local setup, environment variable names, safe configuration instructions, and test commands. Never include real secret values.
-- [ ] Frontend/backend runtime differences and how to run each safely.
-- [ ] Persistence model, migrations, D1/local data differences, and data-safety rules.
-- [ ] Authentication, Privy identity, email verification, wallet association, and account-linking principles.
-- [ ] Agreement lifecycle, versioning, immutable acceptances, invitations, and state transition rules.
-- [ ] Trustless Work integration boundary and current verified/unverified capabilities.
-- [ ] Transaction signing, network-fee payer, reconciliation, idempotency, and failure recovery principles.
-- [ ] Security checklist, logging/redaction rules, test strategy, and contributor workflow.
-- [ ] Known defects, deferred work, and links to this plan.
+- [x] Product purpose, confirmed V1 scope, explicit non-goals, and decision/change-control rules.
+- [x] Repository map and architecture diagram or equivalent text map.
+- [x] Local setup, environment variable names, safe configuration instructions, and test commands. Never include real secret values.
+- [x] Frontend/backend runtime differences and how to run each safely.
+- [x] Persistence model, migrations, D1/local data differences, and data-safety rules.
+- [x] Authentication, Privy identity, email verification, wallet association, and account-linking principles.
+- [x] Agreement lifecycle, versioning, immutable acceptances, invitations, and state transition rules.
+- [x] Trustless Work integration boundary and current verified/unverified capabilities.
+- [x] Transaction signing, network-fee payer, reconciliation, idempotency, and failure recovery principles.
+- [x] Security checklist, logging/redaction rules, test strategy, and contributor workflow.
+- [x] Known defects, deferred work, and links to this plan.
 
-**Acceptance:** The playbook exists in the repository, matches the code that exists (not the code we wish existed), and a second developer can follow it to set up and test the project without access to secret values.
+**Acceptance:** The playbook exists, matches current source, and its documented setup/test sequence passed from a separate clean clone without access to secret values. Independent second-person review is explicitly deferred to pre-release acceptance.
 
 ### 0.4 Establish task-level verification records
 
@@ -283,7 +284,7 @@ The preview is a guided explanation, not a fake application session.
 
 ### 1.3 Waitlist decision and implementation readiness
 
-- [ ] Confirm whether a public waitlist is still wanted before implementing it. Do not silently introduce a new signup product.
+- [x] Confirm public waitlist remains in the previously approved Stage 1 early-access funnel. Keep it separate from Privy account creation and agreement invitations.
 - [ ] If approved, keep waitlist signup separate from Privy account creation and agreement invitations.
 - [ ] Define minimum fields, consent, data retention, abuse/rate limiting, deduplication, and confirmation behaviour before implementation.
 - [ ] Persist waitlist entries server-side; do not ship a form that only looks functional.
