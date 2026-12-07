@@ -7,12 +7,11 @@ import {
   Moon,
   Menu,
   X,
-  Check,
-  Clock,
   ArrowDown,
   ChevronDown,
   Lock,
 } from "lucide-react";
+import { LifecyclePreview } from "./LifecyclePreview";
 
 interface LandingProps {
   isDark: boolean;
@@ -21,71 +20,36 @@ interface LandingProps {
   onOpenApp: () => void;
 }
 
-const PREVIEW_STAGES = [
-  {
-    id: "agreed",
-    stepIndex: 0,
-    badge: "Agreement accepted",
-    detail: "Scope, 500.00 USDC, and deadline confirmed",
-    progress: 25,
-    tone: "amber" as const,
-  },
-  {
-    id: "secured",
-    stepIndex: 1,
-    badge: "Funds secured",
-    detail: "Client funded the agreement before work begins",
-    progress: 50,
-    tone: "purple" as const,
-  },
-  {
-    id: "submitted",
-    stepIndex: 2,
-    badge: "Work submitted",
-    detail: "Freelancer shared deliverables for review",
-    progress: 75,
-    tone: "purple" as const,
-  },
-  {
-    id: "released",
-    stepIndex: 3,
-    badge: "Payment released",
-    detail: "Client approved delivery and funds moved",
-    progress: 100,
-    tone: "emerald" as const,
-  },
-];
-
 const TRUST_TOPICS = [
   {
     id: "fee",
     title: "Platform fee (1%)",
-    body: "TrustFlow charges a 1% platform fee, borne by the client or person funding the agreement—not automatically whoever drafts it.",
+    body: "The agreed job value is the amount funded; there is no gross-up. The intended 1% platform fee and 0.3% Trustless Work protocol fee, if applicable, are deducted from escrow on release, not added on top. On a $500 agreement, that is $5 platform + $1.50 protocol, leaving an estimated $493.50 for the freelancer. Actual Testnet fee distribution is still being verified.",
   },
   {
     id: "disputes",
     title: "Disputes & review",
-    body: "Disagreements are intended to follow the agreed dispute process with an independent human resolver accepted by both parties before funding. AI can help organize agreement details and evidence, but it never independently decides disputes or authorizes financial releases. Note: independent human dispute resolution is part of the product roadmap and is not yet live in this preview.",
+    body: "The founder is the initial human reviewer under the intended V1 model. The evidence, response and recovery process is still being documented and is not live. AI may organize evidence, but it cannot decide disputes or authorize releases. If the selected escrow has no verified recovery action for a dispute, funds may remain locked.",
   },
   {
     id: "deadlines",
     title: "Deadlines & timeouts",
-    body: "Agreements can record expected delivery and review dates. Funds never move automatically simply because a countdown reaches zero.",
+    body: "Agreements can record expected delivery and review dates. A deadline does not automatically move or refund funds; TrustFlow does not currently have a verified timeout action.",
   },
   {
     id: "wallet",
     title: "Wallet access",
-    body: "You can sign in with email or Google, or connect a supported Stellar wallet without handling raw technical keys in the main interface.",
+    body: "Email OTP and Google are the intended sign-in methods, and external Stellar wallets require a signed ownership check. Live sign-in availability is still being verified, so these options are not promised as active in every early-access environment.",
   },
   {
     id: "withdrawals",
     title: "Withdrawals & NGN bank accounts",
-    body: "Direct withdrawals to Nigerian bank accounts are not yet available. Users currently interact with their supported Stellar Testnet wallet functionality directly.",
+    body: "Direct withdrawals to Nigerian bank accounts are not available in V1. Testnet assets have no cash value, and no real-world money is moved in this preview.",
   },
   {
     id: "testnet",
     title: "Early access & Testnet",
-    body: "TrustFlow is currently running on Stellar Testnet with test funds only. No real-world money is moved in this testing environment.",
+    body: "This is an early-access, read-only product preview. The current build does not yet execute end-to-end Trustless Work escrow funding or release. Testnet assets only; no real-world money is moved.",
   },
 ];
 
@@ -96,21 +60,9 @@ export const LandingPage: React.FC<LandingProps> = ({
   onOpenApp,
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [stageIndex, setStageIndex] = useState(1);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openTopicId, setOpenTopicId] = useState<string | null>("fee");
   const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (shouldReduceMotion) {
-      setStageIndex(3);
-      return;
-    }
-    const timer = setInterval(() => {
-      setStageIndex((prev) => (prev + 1) % PREVIEW_STAGES.length);
-    }, 2900);
-    return () => clearInterval(timer);
-  }, [shouldReduceMotion]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -129,8 +81,6 @@ export const LandingPage: React.FC<LandingProps> = ({
       document.removeEventListener("mousedown", onClickOutside);
     };
   }, [menuOpen]);
-
-  const currentStage = PREVIEW_STAGES[stageIndex];
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: shouldReduceMotion ? "auto" : "smooth" });
@@ -212,7 +162,7 @@ export const LandingPage: React.FC<LandingProps> = ({
                     }}
                     className="w-full text-left flex items-center px-3 min-h-[40px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-[var(--tf-surface-subtle)] transition-colors cursor-pointer"
                   >
-                    Open workspace
+                    Sign in / Open workspace
                   </button>
                 </motion.div>
               )}
@@ -233,7 +183,7 @@ export const LandingPage: React.FC<LandingProps> = ({
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             >
               <p className="text-sm font-medium text-[#4A2574] dark:text-[#F5D03A]">
-                Protected payments for freelance work
+                Clear payment agreements for freelance work
               </p>
 
               <h1 className="font-display font-bold tracking-tight text-slate-950 dark:text-white leading-[1.08] text-balance text-[clamp(2rem,4.4vw,3.25rem)]">
@@ -244,43 +194,29 @@ export const LandingPage: React.FC<LandingProps> = ({
               </h1>
 
               <p className="text-base sm:text-lg text-[var(--tf-muted)] leading-relaxed max-w-xl">
-                TrustFlow helps freelancers and clients agree on deliverables, secure payment up front, review work, and release funds according to agreed conditions.
+                TrustFlow is being built to help freelancers and clients agree on deliverables, set clear approval conditions, and prepare a protected payment flow. On-chain funding and release are not live yet.
               </p>
 
-              {/* Hero Actions */}
+              {/* Preview first; sign-in remains secondary until financial actions are live */}
               <div className="pt-1 space-y-3">
                 <div className="flex flex-wrap items-center gap-3">
-                  <motion.button
-                    type="button"
-                    onClick={onGetStarted}
-                    whileHover={shouldReduceMotion ? undefined : { y: -1 }}
-                    whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-950 bg-[#F5D03A] hover:bg-[#E7BF24] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-                  >
-                    <span>Get started</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </motion.button>
-
-                  <a
-                    href="#how-it-works"
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-[var(--tf-surface)] border border-transparent hover:border-[var(--tf-border)] transition-colors whitespace-nowrap"
-                  >
-                    <span>How it works</span>
-                    <ArrowDown className="w-3.5 h-3.5 opacity-60" />
+                  <a href="#preview" className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-950 bg-[#F5D03A] hover:bg-[#E7BF24] transition-colors whitespace-nowrap shadow-xs">
+                    <span>See how it works</span>
+                    <ArrowDown className="w-4 h-4" />
                   </a>
+                  <button type="button" onClick={onGetStarted} className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-[var(--tf-surface)] border border-[var(--tf-border)] transition-colors cursor-pointer whitespace-nowrap">
+                    <span>Sign in</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
-
-                {/* Early-Access / Testnet Notice near primary CTA */}
                 <p className="text-xs text-[var(--tf-muted)] flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span>
-                    Early access on Stellar Testnet · Test funds only, no real money is moved.
-                  </span>
+                  <span>Early access · Read-only preview · No real funds move</span>
                 </p>
+              </div>
               </div>
             </motion.div>
 
-            {/* Lightweight Animated 4-Stage Agreement Preview */}
             <motion.div
               className="lg:col-span-5"
               initial={shouldReduceMotion ? false : { opacity: 0, y: 16 }}
@@ -288,103 +224,39 @@ export const LandingPage: React.FC<LandingProps> = ({
               transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
             >
               <div className="max-w-md mx-auto lg:mx-0 lg:ml-auto rounded-2xl bg-[var(--tf-surface)] border border-[var(--tf-border)] p-5 sm:p-6 shadow-sm">
-                <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--tf-border)]">
-                  <div>
-                    <div className="text-xs text-[var(--tf-muted)]">
-                      Illustrative agreement preview
-                    </div>
-                    <div className="font-display font-semibold text-base text-slate-950 dark:text-white mt-0.5">
-                      Product UI & Landing Page
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-display font-bold text-lg text-slate-950 dark:text-white tabular-nums">
-                      500.00
-                    </div>
-                    <div className="text-xs font-medium text-[var(--tf-muted)]">
-                      USDC
-                    </div>
-                  </div>
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--tf-border)]">
+                  <div className="text-xs font-semibold text-[var(--tf-muted)]">Intended agreement flow</div>
+                  <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Not live yet</span>
                 </div>
-
-                <div className="py-5 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--tf-muted)]">Stage</span>
-                    <AnimatePresence mode="wait">
-                      <motion.span
-                        key={currentStage.id}
-                        initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
-                        transition={{ duration: 0.22 }}
-                        className={`inline-flex items-center gap-1.5 font-semibold ${
-                          currentStage.tone === "emerald"
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : currentStage.tone === "purple"
-                            ? "text-[#4A2574] dark:text-[#F5D03A]"
-                            : "text-amber-700 dark:text-amber-300"
-                        }`}
-                      >
-                        {currentStage.tone === "emerald" ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <Clock className="w-3.5 h-3.5" />
-                        )}
-                        {currentStage.badge}
-                      </motion.span>
-                    </AnimatePresence>
-                  </div>
-
-                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <motion.div
-                      className={`h-full rounded-full transition-colors duration-300 ${
-                        currentStage.tone === "emerald"
-                          ? "bg-emerald-500"
-                          : currentStage.tone === "purple"
-                          ? "bg-[#4A2574] dark:bg-[#F5D03A]"
-                          : "bg-amber-500"
-                      }`}
-                      initial={false}
-                      animate={{ width: `${currentStage.progress}%` }}
-                      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-1 text-[11px] text-[var(--tf-muted)]">
-                    <span className={currentStage.stepIndex >= 0 ? "text-slate-900 dark:text-slate-200 font-medium" : ""}>
-                      Agreed
-                    </span>
-                    <span className={`text-center ${currentStage.stepIndex >= 1 ? "text-slate-900 dark:text-slate-200 font-medium" : ""}`}>
-                      Secured
-                    </span>
-                    <span className={`text-center ${currentStage.stepIndex >= 2 ? "text-slate-900 dark:text-slate-200 font-medium" : ""}`}>
-                      Submitted
-                    </span>
-                    <span className={`text-right ${currentStage.stepIndex >= 3 ? "text-slate-900 dark:text-slate-200 font-medium" : ""}`}>
-                      Released
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-[var(--tf-border)] flex items-center justify-between gap-3 text-xs">
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={currentStage.id}
-                      initial={shouldReduceMotion ? false : { opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={shouldReduceMotion ? undefined : { opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="text-[var(--tf-muted)] truncate"
-                    >
-                      {currentStage.detail}
-                    </motion.span>
-                  </AnimatePresence>
-                  <span className="font-medium text-slate-900 dark:text-slate-200 shrink-0">
-                    Client · Freelancer
-                  </span>
-                </div>
+                <h2 className="font-display text-xl font-bold tracking-tight text-slate-950 dark:text-white py-4">
+                  One agreement. Two people. Clear steps.
+                </h2>
+                <ol className="space-y-3">
+                  <li className="flex gap-3 items-start"><span className="text-xs font-semibold text-[#4A2574] dark:text-[#F5D03A]">01</span><span className="text-sm text-[var(--tf-muted)]">Both people review the same agreement version.</span></li>
+                  <li className="flex gap-3 items-start"><span className="text-xs font-semibold text-[#4A2574] dark:text-[#F5D03A]">02</span><span className="text-sm text-[var(--tf-muted)]">The client funds the selected Testnet escrow. <strong className="text-slate-800 dark:text-slate-200">Not available yet.</strong></span></li>
+                  <li className="flex gap-3 items-start"><span className="text-xs font-semibold text-[#4A2574] dark:text-[#F5D03A]">03</span><span className="text-sm text-[var(--tf-muted)]">The freelancer submits the agreed work for review.</span></li>
+                  <li className="flex gap-3 items-start"><span className="text-xs font-semibold text-[#4A2574] dark:text-[#F5D03A]">04</span><span className="text-sm text-[var(--tf-muted)]">The client approves; the freelancer separately signs release. <strong className="text-slate-800 dark:text-slate-200">Not available yet.</strong></span></li>
+                </ol>
+                <p className="mt-5 pt-4 border-t border-[var(--tf-border)] text-xs leading-relaxed text-[var(--tf-muted)]">
+                  Illustrative only. The current app does not execute escrow funding or release, and no funds move in this preview.
+                </p>
               </div>
             </motion.div>
+          </div>
+        </section>
+
+        <section id="preview" className="border-t border-[var(--tf-border)]">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-5">
+            <div className="max-w-2xl space-y-2">
+              <h2 className="font-display font-bold text-xl sm:text-2xl tracking-tight text-slate-950 dark:text-white">Explore the agreement journey</h2>
+              <p className="text-sm leading-relaxed text-[var(--tf-muted)]">
+                Move through the intended success path and the situations that can interrupt it. Each card tells you what is documented, what is a design decision, and what has not been implemented or verified.
+              </p>
+            </div>
+            <LifecyclePreview />
+            <p className="text-[11px] leading-relaxed text-[var(--tf-muted)]">
+              This is a synthetic, read-only explanation. It does not create agreements, send invitations, connect wallets, or call funding, approval, release, refund or dispute APIs.
+            </p>
           </div>
         </section>
 
@@ -413,7 +285,7 @@ export const LandingPage: React.FC<LandingProps> = ({
                   02 — Secure
                 </div>
                 <p className="text-sm text-[var(--tf-muted)] leading-relaxed">
-                  The client funds the agreement before work begins.
+                  Planned: the client will fund the agreement through the selected Testnet escrow. This is not available yet.
                 </p>
               </div>
 
@@ -422,7 +294,7 @@ export const LandingPage: React.FC<LandingProps> = ({
                   03 — Complete
                 </div>
                 <p className="text-sm text-[var(--tf-muted)] leading-relaxed">
-                  The freelancer submits the work, the client reviews it, and funds are released according to the agreed process.
+                  Planned: the freelancer submits the work, the client approves it, and the freelancer separately signs the release. On-chain settlement is not live yet.
                 </p>
               </div>
             </div>
@@ -535,7 +407,7 @@ export const LandingPage: React.FC<LandingProps> = ({
               onClick={onOpenApp}
               className="font-medium text-slate-900 dark:text-slate-200 hover:underline cursor-pointer"
             >
-              Open app
+              Sign in / Open workspace
             </button>
           </div>
         </div>
