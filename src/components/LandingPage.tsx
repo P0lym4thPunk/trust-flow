@@ -214,7 +214,6 @@ export const LandingPage: React.FC<LandingProps> = ({
                   <span>Early access · Read-only preview · No real funds move</span>
                 </p>
               </div>
-              </div>
             </motion.div>
 
             <motion.div
