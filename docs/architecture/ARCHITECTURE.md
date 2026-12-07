@@ -1,3 +1,7 @@
+> **Current V1 authority:** This document records an earlier architecture snapshot. It is useful for understanding the existing implementation, but it is not the current V1 product specification. For confirmed scope, release roles, identity/invitations, fee decisions, dependencies and execution gates, use [plan2.md](../../plan2.md) and [the Developer Playbook](../DEVELOPER_PLAYBOOK.md). Where this document conflicts with those current decisions, treat it as historical context and verify actual code before relying on it.
+
+---
+
 # TrustFlow Architecture (Phase 1)
 
 ## 1. High-Level System Overview
