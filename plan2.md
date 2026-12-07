@@ -40,6 +40,7 @@ A phase is not complete until every in-scope task is VERIFIED or explicitly DEFE
 - The assistant acts as product/implementation lead and independent reviewer. Do not claim background monitoring.
 - Do not deploy, merge, push to `main`, change production infrastructure, rotate secrets, or perform irreversible operations without explicit approval.
 - Work on `workspace` unless the owner explicitly chooses another branch.
+- The Vercel `trust-flow` project is linked to this repository. A workspace commit initially created a preview deployment. Preview deployments were then disabled in Vercel; the subsequent playbook commit created no additional workspace deployment, so the guard has been behaviourally checked. Keep production on `main` untouched and re-check deployment history after future commits.
 - Never request, print, commit, or expose secret values. Inspect secret names only when necessary.
 - Cloudflare account/control-plane work is deferred until the owner is at their PC and explicitly resumes it.
 - Do not consult Boardy unless the owner asks.
@@ -186,6 +187,7 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. It must be use
 
 ### 0.4 Establish task-level verification records
 
+- [ ] Reconcile the existing architecture and deployment documents with the playbook, preserving historical records while correcting current guidance and linking to `plan2.md`.
 - [ ] Add a concise verification log section to this plan or a linked repository document.
 - [ ] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks.
 - [ ] Keep product decisions separate from technical assumptions and observed facts.
