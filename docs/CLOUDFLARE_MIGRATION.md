@@ -1,3 +1,7 @@
+> **Deferred operational guide:** This is retained as historical Cloudflare migration/configuration documentation. Cloudflare control-plane work is currently deferred until the owner is at their PC and explicitly resumes it. Do not run deployment, migration, secret, or binding changes from this document without that approval. See [plan2.md](../plan2.md) for current scope and controls.
+
+---
+
 # TrustFlow Cloudflare Workers & D1 Migration Guide
 
 ## 1. Architecture
