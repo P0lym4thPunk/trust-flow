@@ -258,17 +258,17 @@ The confirmed intended model is:
 - Example: $500 agreed/funded; $5 platform fee; $1.50 protocol fee; $493.50 freelancer net.
 - Stellar network transaction fees in XLM are separate and paid by the transaction signer unless a sponsored arrangement is actually proven.
 
-This is the product decision, not yet proof of deployed fee distribution. The current UI contains copy saying “1% (paid by funder)” in the agreement detail view, which conflicts with the confirmed decision and must be corrected before early-access users rely on it. The landing-page fee copy and every agreement/invitation/approval/release surface must use the same calculation and clearly display net payout.
+This is the product decision, not proof of deployed fee distribution. The former “1% (paid by funder)” copy was corrected in the Stage 1 claims audit. The landing page now states the deduction model and $500 example; the agreement detail view labels the model as intended and not Testnet-verified. Dynamic fee and net-payout disclosure before both parties accept and before release remains a Phase 3 requirement.
 
 ---
 
 ## 9. Public UI and lifecycle preview
 
-The current landing page contains an illustrative, automatically advancing four-stage agreement preview and an early-access/Testnet notice. The preview currently shows a single happy path and a placeholder job title; it does not yet provide the agreed swipeable card-stack walkthrough of success and failure scenarios.
+The landing page now uses a static intended-flow panel and a public, swipeable nine-scenario lifecycle card stack. The old 2.9-second auto-advancing preview was removed. The stack provides previous/next buttons, numbered scenario controls, arrow-key navigation and pointer swipe; it respects reduced-motion settings and makes no API calls. Each card is labelled documented, inferred or unproven and explains visible state, funds, next actor and recovery/limitation. A source-level test guards against adding API calls or automatic progression.
 
 The current agreement detail UI shows participant wallet addresses, a simplified agreement state, activity and technical transaction references. It must not be mistaken for the final email-first identity experience or the verified financial lifecycle.
 
-The V1 public preview must be read-only and synthetic. It must never create fake accounts, fake balances, fake transaction hashes, or invoke financial endpoints. It should explain both successful and failed lifecycle scenarios, what happened to the funds, who acts next, and what recovery is available.
+The current public preview is synthetic and read-only. It does not create agreements, send invitations, connect wallets, or call funding, approval, release, refund or dispute APIs. Public copy now qualifies the fee model, founder-led dispute review, unverified login availability, Testnet-only status and unavailable funding/release. The authenticated agreement detail UI still shows wallet addresses rather than the final email-first identity experience; this remains deferred.
 
 ---
 
@@ -304,8 +304,8 @@ The V1 public preview must be read-only and synthetic. It must never create fake
 
 - Work on `workspace`; do not merge/push to `main` without explicit approval.
 - The Vercel project `trust-flow` is linked to this GitHub repository. A push to `workspace` created a Vercel preview deployment at baseline commit `f7e7a927`.
-- The project preview-deployment disable setting was updated through Vercel after that preview was created. The Vercel project read tool does not expose the setting in its response, so confirm the setting in the Vercel dashboard before relying on it for future commits.
-- The latest observed workspace deployment was a preview (Vercel target `null`), not a production deployment. The production deployment observed was tied to `main`.
+- The project preview-deployment disable setting was updated after the original preview. The project read tool does not expose the setting; direct dashboard read-back remains deferred until the owner is at their PC.
+- Deployment history continues to show only the original workspace preview at baseline commit `f7e7a927` and production deployments tied to `main`. No later documentation or Stage 1 workspace commit created a new preview or production deployment.
 - Do not trigger Vercel or Cloudflare deployments manually. Check deployment history after a commit until the preview-disable setting has been independently confirmed.
 - A Git commit is not permission to deploy. No deployment is authorised by this playbook or plan.
 
@@ -356,15 +356,14 @@ These items are not yet verified. Keep them visible in task checklists until evi
 
 ## 13. Current known gaps and next work
 
-1. Re-run current baseline lint, tests and build locally; the historical Phase 1 pass record is not a substitute.
-2. Reconcile existing architecture/README/deployment docs with current product and runtime facts.
-3. Inspect tracked `.data` and decide safe fixture handling; do not store real user data there.
-4. Confirm Vercel preview deployments are disabled before subsequent commits.
-5. Verify the actual configured Privy email OTP and Google login paths.
-6. Add immutable agreement version and acceptance records.
-7. Implement email/wallet participant resolution and invitation lifecycle.
-8. Prove Trustless Work V1 on Testnet before building the real financial agreement room.
-9. Verify two-party signing, fee distribution, transaction payer and recovery with transaction evidence.
-10. Implement complete success and failure UI states, then independent acceptance.
+1. Complete Stage 1 waitlist data/consent/retention/rate-limit decisions and implement a real server-side waitlist, or explicitly defer it.
+2. Perform final mobile visual QA of the landing page and lifecycle card stack at 320 px and common tablet/desktop widths.
+3. Verify configured Privy email OTP and Google sign-in in Stage 2 when the correct environment is available.
+4. Add immutable agreement-version snapshots and per-party acceptance records; remove implicit creator acceptance and support pre-funding version changes with renewed acceptance.
+5. Implement email/wallet participant resolution and the invitation lifecycle with verified delivery operations.
+6. Prove Trustless Work V1 on Testnet before building the real financial agreement room.
+7. Verify two-party signing, fee distribution, transaction payer, escrow identity, idempotency and recovery with transaction evidence.
+8. Resolve the post-funding revision path, founder dispute process, client silence and no-response recovery rules.
+9. Complete independent acceptance before any real-money or Mainnet launch.
 
 Follow [plan2.md](../plan2.md) for the ordered procedures and acceptance criteria. Update this playbook when verified implementation changes the actual architecture; do not update it to describe planned features as though they already exist.
