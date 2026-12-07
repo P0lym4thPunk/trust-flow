@@ -2,7 +2,21 @@
 
 ---
 
-# TrustFlow 4-Phase Roadmap
+# Current V1 execution authority
+
+This four-phase roadmap is superseded. Execute only [plan2.md](../../plan2.md), in its stated order, with its task states and acceptance gates. The roadmap below is retained as a historical record of the earlier plan and must not be used to schedule or implement current V1 work.
+
+The following historical statements below are no longer current product decisions:
+- A 1% platform fee borne by the client/funder. The current owner decision is no gross-up: agreed job value equals escrow funding; the intended 1% platform fee and 0.3% protocol fee, if applicable, are deducted from escrow at release.
+- Timeout-triggered refund behaviour. No automatic timeout refund may be promised unless the selected deployed Trustless Work V1 contract proves it.
+- A single-actor approve-and-release flow. Current V1 requires client-signed approval followed by a separate freelancer-signed release/claim.
+- The custom TrustFlow contract as an escrow implementation path. It is deferred; Trustless Work V1 on Stellar Testnet is the only selected V1 escrow authority.
+
+The rest of this file is historical planning context, not current implementation guidance.
+
+---
+
+# Historical TrustFlow 4-Phase Roadmap
 
 This roadmap defines the strictly phased evolution of TrustFlow from an early-access testnet prototype into a production-ready conditional payment platform on Stellar. Each phase has explicit entry/exit boundaries; work from later phases must not be simulated or faked prematurely.
 
