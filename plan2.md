@@ -148,7 +148,8 @@ Required behaviours to design and test:
 - [ ] Run baseline lint, tests, and build without changing code.
 - [ ] Record failures that already exist before implementation begins.
 - [ ] Inspect Git history for accidental secrets and sensitive data files. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
-- [ ] Inspect committed `.data` content for personal, wallet, or user data. Determine whether it is fixture data or real data. Do not expose it in reports.
+- [ ] Inspect committed `.data` content for personal, wallet, or user data. Determine whether it is fixture data or real data. Do not expose it in reports. The current snapshot contains sandbox/sample records, but `.data` is also the runtime persistence path and is tracked; decide safe fixture handling before real user data is ever stored there.
+- [ ] Inspect Vercel project settings and deployment history. Confirm workspace commits do not create preview deployments and `main` remains the production branch. Do not create a test commit solely to check this; use existing settings and deployment history.
 - [ ] Record current branch protection and contributor/ownership situation as observations only. Do not change repository settings.
 
 **Acceptance:** A baseline report identifies the exact commit, commands, pass/fail results, repository risks, and known limitations.
@@ -164,12 +165,14 @@ Required behaviours to design and test:
 - [ ] Confirm which Trustless Work calls are stubs/501 responses and which transaction verification paths actually work.
 - [ ] Identify all placeholder, simulated, preview-only, or hardcoded behaviours and label them honestly.
 - [ ] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning.
+- [ ] Inventory existing `docs/architecture/`, `docs/phases/`, `backend/README.md`, and deployment documents. Classify each as current guidance, historical evidence, or stale guidance; avoid duplicating accurate architecture documentation.
+- [ ] Flag legacy descriptions that conflict with current decisions: single-actor approve-and-release, timeout-triggered refund, outdated fee incidence, legacy non-Privy authentication, and any description of the custom Soroban contract as the selected V1 escrow authority.
 
-**Acceptance:** A developer can trace a user action from UI to API to persistence/chain adapter and back without guessing.
+**Acceptance:** A developer can trace a user action from UI to API to persistence/chain adapter and back without guessing. Existing documentation conflicts are listed with files and sections requiring reconciliation.
 
 ### 0.3 Create and maintain the in-repository developer playbook
 
-Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. It must be useful to a developer joining later and include:
+Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial source-grounded playbook now exists; Phase 0 must verify and refine it against the local runnable baseline. It must be useful to a developer joining later and include:
 
 - [ ] Product purpose, confirmed V1 scope, explicit non-goals, and decision/change-control rules.
 - [ ] Repository map and architecture diagram or equivalent text map.
@@ -192,7 +195,7 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. It must be use
 - [ ] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks.
 - [ ] Keep product decisions separate from technical assumptions and observed facts.
 
-**Phase 0 exit gate:** Baseline is reproducible; architecture is mapped; developer playbook is in the repository; security/data risks are classified; no Cloudflare changes or deployment occurred.
+**Phase 0 exit gate:** Baseline is reproducible; architecture and existing documentation are mapped; developer playbook is verified against the local runnable baseline; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel preview deployments remain disabled for workspace commits.
 
 ---
 
