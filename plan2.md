@@ -146,8 +146,8 @@ Required behaviours to design and test:
 | Task | Status | Evidence / remaining gate |
 |---|---|---|
 | 0.1 Repository baseline | **VERIFIED** | Clean frozen-lockfile install, Node 22.23.5/Bun 1.4.5, lint, build, 72/72 tests and fresh local HTTP smoke check passed in the isolated sandbox. Tracked `.data` runtime records removed and `.data/` ignored. |
-| 0.2 Architecture and behaviour map | **IN PROGRESS** | Local/Worker boundaries and major source paths mapped; complete UI-to-API lifecycle map and live configured-provider checks remain open. |
-| 0.3 Developer playbook | **IN PROGRESS** | Updated with the verified environment and command order. A clean, separate setup run and second-person review remain outstanding. |
+| 0.2 Architecture and behaviour map | **IN PROGRESS** | Frontend navigation, auth lifecycle, API routes, Express/Worker composition and current agreement transitions are mapped in the playbook. Live configured Privy capability and remaining owner-decision conflicts are recorded as open. |
+| 0.3 Developer playbook | **IN PROGRESS** | Updated with verified setup commands and a source-grounded UI/API/lifecycle map. A clean separate clone setup and second-person review remain outstanding. |
 | 0.4 Verification records and documentation | **VERIFIED** | Current V1 overlays, historical-document reconciliation, source audit and executable baseline evidence are recorded in the Phase 0 report. |
 
 **Phase 0 remains IN PROGRESS.** Task 0.1 and 0.4 are verified. Task 0.2 architecture/lifecycle mapping and Task 0.3 clean setup/playbook review still need completion before Phase 1 begins.
@@ -171,20 +171,30 @@ Required behaviours to design and test:
 
 ### 0.2 Map the current architecture and actual behaviour
 
-- [ ] Trace frontend routes, auth state, account loading, wallet loading, and application navigation.
+- [x] Trace frontend routes, auth state, account loading, wallet loading, and application navigation. Source map recorded in `docs/DEVELOPER_PLAYBOOK.md`.
 - [x] Trace backend entry points for both Worker and local Express runtimes from source. Local runtime execution remains unverified.
-- [ ] Map API routes to controllers, services, adapters, persistence, and tests.
+- [x] Map API routes to controllers, services, adapters, persistence, and tests for both Express and Worker runtimes. Source map recorded in `docs/DEVELOPER_PLAYBOOK.md`.
 - [x] Identify D1 and local JSON persistence boundaries and the source of truth for each domain from source.
 - [x] Inspect current agreement schema, version/hash logic, acceptance flags, activity history, and cancellation behaviour from source and migrations.
-- [ ] Inspect current authentication and wallet linking. Verify the live/configured capability flags rather than relying on stale audit notes.
+- [x] Inspect current authentication and wallet linking from source, including Privy email OTP/Google, TrustFlow session restore, server-side wallet provisioning and SEP-53 external wallet proof. Local sandbox capability response was `privyConfigured=false`, `devSandboxEnabled=true`; live configured Privy capability remains unverified and must be checked when the correct app environment is available.
 - [x] Confirm which Trustless Work calls are stubs/501 responses and distinguish the Horizon transaction lookup helper from a complete escrow integration.
 - [x] Identify known placeholder, simulated, preview-only, or hardcoded behaviours from source and record their limitations.
-- [ ] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning.
+- [x] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning. Record that `READY_FOR_FUNDING` is not funded, `APPROVED` is off-chain only, financial endpoints are 501, and `DISPUTED` has no current service transition.
 - [x] Inventory existing `docs/architecture/`, `docs/phases/`, `backend/README.md`, and deployment documents. Classify each as current guidance, historical evidence, or stale guidance; avoid duplicating accurate architecture documentation.
 - [x] For each historical document, add a concise current-authority/override section where a generic historical banner is insufficient; preserve historical implementation records but make obsolete operational instructions impossible to mistake for current V1 guidance. Current overlays were added to architecture, ADR, roadmap and backend README; deployment, Cloudflare and Phase 1 records remain clearly deferred/archival.
 - [x] Flag legacy descriptions that conflict with current decisions: single-actor approve-and-release, timeout-triggered refund, outdated fee incidence, legacy non-Privy authentication, and any description of the custom Soroban contract as the selected V1 escrow authority.
 
-**Acceptance:** A developer can trace a user action from UI to API to persistence/chain adapter and back without guessing. Existing documentation conflicts are listed with files and sections requiring reconciliation.
+**Acceptance:** Source-level UI-to-API-to-persistence routing and the current lifecycle meaning are mapped in the Developer Playbook. Live Privy configuration is the remaining environment-specific verification; implementation conflicts against owner-approved V1 are explicitly recorded below.
+
+**Source-to-owner-decision gaps identified (do not silently inherit these behaviours):**
+
+- Agreement creation currently marks the creator's payer/recipient acceptance flag true. V1 requires separate explicit acceptance by both parties.
+- Current storage has one mutable terms/hash/version record with acceptance booleans and activity; immutable agreement-version snapshots and separate party acceptance records are absent.
+- Current pre-funding term mutation rejects updated terms after either party accepted, whereas the owner decision requires new pre-funding versions and renewed acceptance.
+- Current post-funding request-changes action sends submitted work back to FUNDED without editing terms. This rework path remains an owner decision and must not be assumed in the new V1 flow.
+- Current APPROVED is only an off-chain status. Freelancer release/claim, APPROVED_AWAITING_RELEASE, and chain reconciliation are absent.
+- DISPUTED exists in the type union but has no current service transition or evidence workflow. Cancellation request is not dispute adjudication.
+- No email invitation route/delivery system exists; the current counterparty field expects a Stellar address.
 
 ### 0.3 Create and maintain the in-repository developer playbook
 
