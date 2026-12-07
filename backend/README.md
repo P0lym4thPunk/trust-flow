@@ -1,3 +1,7 @@
+> **Implementation guide status:** This README describes the backend as it existed in an earlier implementation phase. Some role, release, timeout/refund and integration descriptions may not match the current owner-approved V1 direction. Use [plan2.md](../plan2.md) and [the Developer Playbook](../docs/DEVELOPER_PLAYBOOK.md) for current product scope and verified runtime boundaries. Treat planned or historical API behaviour as unverified until checked in source and tests.
+
+---
+
 # TrustFlow — Backend Architecture & Integration Specification
 
 This directory (`/backend`) constitutes the isolated, modular backend layer for **TrustFlow**, an AI-assisted universal escrow and conditional payments application on Stellar.
