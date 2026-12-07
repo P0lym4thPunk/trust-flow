@@ -267,3 +267,10 @@ Boardy stated that it sent the requested build log by X DM. Receipt of that DM h
 - Vercel history was checked again after that commit. It still contains nine records: the original preview at `f7e7a927` and eight production deployments from `main`. No preview was created for the later workspace documentation commits, including `c701d21`; no new production deployment occurred.
 - Phase 0 task status remains **IN PROGRESS**. The local frozen-lockfile install, lint, test, build and smoke checks remain the primary execution blocker. The tracked `.data` fixture migration remains pending source-consumer review and local verification.
 - No source code, migrations, runtime settings, branch settings, production infrastructure or Cloudflare configuration were changed.
+
+
+### Test inventory correction and final deployment check
+
+- The earlier addendum incorrectly stated that there were seven top-level test files. The current GitHub directory listing contains **six**: `cloudflare-worker-d1.test.ts`, `counterparty-acceptance.test.ts`, `frontend-privy-auth.test.ts`, `milestone1-auth-wallet.test.ts`, `phase1-security-and-lifecycle.test.ts`, and `phase2-remediation.test.ts`. The count is corrected above. This is a file inventory only, not a test execution result.
+- The source scan found no references to the tracked `.data` directory or sample record IDs in those six test files. The local runtime still defaults to `.data`; confirm whether the seeded demo state is intentionally relied on before moving/untracking it.
+- After the correction commit, the `workspace` head was `4b47eeb7a7e98bb663bcbbed1cb06f1e4ad17a82`. Vercel still showed nine deployment records and only the original workspace preview at `f7e7a927`; no new preview or production deployment was created. GitHub combined status contained no checks for the correction commit.
