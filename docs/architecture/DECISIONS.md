@@ -2,7 +2,25 @@
 
 ---
 
-# TrustFlow Architecture Decision Records (ADRs)
+# Current owner-approved V1 decision overlay (7 December 2026)
+
+These decisions supersede earlier ADR language wherever it conflicts. They describe product authority, not proof that implementation is complete.
+
+1. **Identity:** Privy DID is canonical. Verified email addresses and verified embedded/linked Stellar wallet addresses resolve to one internal account. Ownership must be verified; matching strings do not justify automatic account merging.
+2. **Authentication:** Privy email OTP and Google sign-in. No email/password. Actual configured-environment tests are still required.
+3. **Interaction:** Email-first invitations and participant interaction. No usernames, public directory, or in-app chat in V1.
+4. **Agreement acceptance:** Both parties accept the same immutable version/hash. Pre-funding edits create a new version and reset acceptance. Funded terms cannot be edited; changes require supported cancellation/refund and a new agreement.
+5. **Release authority:** Client signs approval; freelancer separately signs release/claim. No single client approve-and-release action and no TrustFlow platform signing key.
+6. **Escrow authority:** Trustless Work V1 on Stellar Testnet only. The custom Soroban contract is deferred and is not a parallel V1 escrow.
+7. **Fees:** Agreed job value equals the escrow funding amount; no gross-up. The intended 1% platform fee and 0.3% protocol fee, if applicable, are deducted at release. Actual deployed Testnet fee behaviour remains unverified. Stellar network fees in XLM are separate.
+8. **Disputes:** Founder is the initial human reviewer under a documented process. AI may summarise evidence but cannot adjudicate or release funds. Do not claim automatic timeout refunds or automatic dispute resolution.
+9. **Release/deployment constraints:** Testnet only. No Mainnet, real-money launch, production deployment, or Cloudflare control-plane changes are authorised by these decisions.
+
+The ADRs below preserve earlier engineering decisions and implementation context. Treat them as historical unless revalidated against current source and plan2.md. In particular, do not reuse an older single-actor release, fee-incidence, timeout/refund, or funded-term mutation rule as current V1 policy.
+
+---
+
+# Historical architecture decision records (ADRs)
 
 ## ADR-001: Single Authoritative Backend via `server.ts` Mounting `backend/src`
 - **Status**: Accepted (Phase 1)
