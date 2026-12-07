@@ -144,13 +144,15 @@ Required behaviours to design and test:
 
 - [ ] Confirm repository, branch, latest commit, working tree, and existing contributors.
 - [ ] Inspect top-level files and project structure; identify frontend, backend, Worker runtime, local runtime, migrations, tests, and deployment docs.
-- [ ] Record package manager, Node version requirements, scripts, build tooling, and test tooling.
+- [ ] Record package manager, Node version requirements, scripts, build tooling, and test tooling. `bun.lock` is currently the only lockfile; `package.json` has no `packageManager` or `engines` pin. Treat Bun as the current lockfile owner, do not create a competing `package-lock.json`, and pin compatible Bun/Node versions only after local verification.
 - [ ] Run baseline lint, tests, and build without changing code.
 - [ ] Record failures that already exist before implementation begins.
 - [ ] Inspect Git history for accidental secrets and sensitive data files. Do not print secret values. If sensitive material is found, stop and prepare a safe remediation proposal; do not rewrite history without approval.
 - [ ] Inspect committed `.data` content for personal, wallet, or user data. Determine whether it is fixture data or real data. Do not expose it in reports. The current snapshot contains sandbox/sample records, but `.data` is also the runtime persistence path and is tracked; decide safe fixture handling before real user data is ever stored there.
 - [ ] Inspect Vercel project settings and deployment history. Confirm workspace commits do not create preview deployments and `main` remains the production branch. Do not create a test commit solely to check this; use existing settings and deployment history.
 - [x] Record current branch protection: `main` and `workspace` are unprotected with no required status checks. Record contributor/ownership situation as observations only; do not change repository settings.
+- [ ] Record the unprotected `main` branch as a production-risk item owned by the product owner; do not change branch protection until the owner is at their PC and explicitly approves it.
+- [ ] Re-check Vercel deployment history after every workspace commit. The initial plan commit created one preview; later observed workspace commits did not create additional previews. `main` remains the production branch, so an accidental push to `main` is the primary deployment risk.
 
 **Acceptance:** A baseline report identifies the exact commit, commands, pass/fail results, repository risks, and known limitations.
 
@@ -166,6 +168,7 @@ Required behaviours to design and test:
 - [ ] Identify all placeholder, simulated, preview-only, or hardcoded behaviours and label them honestly.
 - [ ] Map every lifecycle state currently shown in the UI to its backend and on-chain meaning.
 - [ ] Inventory existing `docs/architecture/`, `docs/phases/`, `backend/README.md`, and deployment documents. Classify each as current guidance, historical evidence, or stale guidance; avoid duplicating accurate architecture documentation.
+- [ ] For each historical document, add a concise current-authority/override section where a generic historical banner is insufficient; preserve historical implementation records but make obsolete operational instructions impossible to mistake for current V1 guidance.
 - [ ] Flag legacy descriptions that conflict with current decisions: single-actor approve-and-release, timeout-triggered refund, outdated fee incidence, legacy non-Privy authentication, and any description of the custom Soroban contract as the selected V1 escrow authority.
 
 **Acceptance:** A developer can trace a user action from UI to API to persistence/chain adapter and back without guessing. Existing documentation conflicts are listed with files and sections requiring reconciliation.
@@ -194,6 +197,7 @@ Create or update `docs/DEVELOPER_PLAYBOOK.md` in this repository. An initial sou
 - [ ] Add a concise verification log section to this plan or a linked repository document.
 - [ ] For every completed task, record date, commit, files changed, commands, results, manual checks, and unresolved risks.
 - [ ] Keep product decisions separate from technical assumptions and observed facts.
+- [ ] Record external review findings separately from owner-approved decisions; a reviewer recommendation must not silently change user rights, signing roles, fees, or custody.
 
 **Phase 0 exit gate:** Baseline is reproducible; architecture and existing documentation are mapped; developer playbook is verified against the local runnable baseline; security/data risks are classified; no production deployment or Cloudflare control-plane change occurred. Vercel preview deployments remain disabled for workspace commits.
 
@@ -247,6 +251,7 @@ The preview is a guided explanation, not a fake application session.
   - dispute is opened and reviewed by the founder;
   - cancellation/refund is pending, fails, or completes.
 - [ ] For each scenario, explain what the user sees, what has actually happened to the agreement/funds, who must act next, and whether retry/support/review is available.
+- [ ] Label every preview scenario as `documented`, `inferred`, or `unproven`; never present provider documentation or a simulated state as a measured Testnet result. Phase 2 evidence may correct Phase 1 copy through a tracked task.
 - [ ] Clearly distinguish a UI action, a wallet signature, transaction submission, chain confirmation, and final verified state.
 - [ ] Explain that a deadline passing does not automatically mean funds move or refund; do not promise automatic timeout behaviour unless implemented and verified.
 - [ ] Add an explicit “not available yet” state for any real financial action not yet implemented.
@@ -289,13 +294,17 @@ Do not proceed to the full financial agreement-room UI until this phase passes.
 Start with one agreement, one milestone, one funder/client, one freelancer/receiver, one approval, and one release.
 
 - [ ] Prepare the smallest valid escrow using test wallets.
-- [ ] Record roles and addresses: funder, receiver, approver, release signer, and any service/resolver role required by the provider.
+- [ ] Record roles and addresses: funder, receiver, approver, release signer, deployer, and any service/resolver role required by the provider.
+- [ ] Verify the deployer address in the returned deployment transaction. No platform signing key is allowed by the selected two-party model. The identity of the deployer is an owner-level decision to resolve before implementation; do not infer that the funder automatically deploys.
+- [ ] Pin the exact escrow contract address returned for this agreement and verify all subsequent reads against that instance.
+- [ ] Test a timed-out deployment retry and prove it recovers the original escrow rather than creating a second escrow or linking the agreement to two instances.
 - [ ] Verify that client approval can be signed by the client.
 - [ ] Verify that freelancer release/claim can be signed by the freelancer in a separate session.
 - [ ] Verify that the freelancer can release only to the designated receiver wallet, not redirect funds arbitrarily.
 - [ ] Verify who builds and submits each transaction and who pays each Stellar network fee.
 - [ ] Verify that no TrustFlow platform private key is required for the chosen two-party flow.
 - [ ] Capture transaction hashes and verify resulting chain state independently through Stellar RPC/explorer/provider reads.
+- [ ] Anchor the accepted agreement version/hash at funding time in a supported transaction memo or escrow metadata field, then verify the stored agreement version matches that chain anchor. If the deployed integration cannot support an anchor, record the limitation and do not describe database-only immutability as chain-enforced.
 - [ ] Test duplicate requests, replay attempts, rejected signatures, interrupted sessions, delayed confirmation, and safe retry.
 - [ ] Test the case where client approval succeeds but freelancer release fails; prove that only the release step can be retried.
 - [ ] Confirm idempotency and reconciliation behaviour after a timeout or lost response.
@@ -307,11 +316,14 @@ Start with one agreement, one milestone, one funder/client, one freelancer/recei
 - [ ] Determine whether the 0.3% protocol fee is actually enforced by the deployed Testnet contract/API.
 - [ ] Determine whether Testnet fee behaviour differs from Mainnet and document the difference.
 - [ ] Verify whether the 1% TrustFlow fee is represented by the actual escrow configuration or a separate release distribution.
+- [ ] Verify the platform fee destination address is configured at deployment, has the required asset trustline, and receives the expected amount; record its balance before and after release.
+- [ ] Verify the 1% platform fee is configured and enforced by the escrow deployment parameters, if that is the deployed V1 mechanism. Do not substitute a backend-only deduction or claim on-chain enforcement without transaction evidence.
 - [ ] Inspect the actual transaction operations and resulting balances; do not rely only on UI calculations or provider prose.
 - [ ] Verify the agreed deduction model: funded amount equals agreed job value; fees are deducted from that amount at release; no gross-up.
 - [ ] Test at least one small and one larger amount, including rounding/precision and asset decimal handling.
 - [ ] Verify what happens if the amount is insufficient for configured fees or if a fee operation fails.
 - [ ] Document the separate XLM network fee and who pays it for funding, approval, release, cancellation, and dispute operations.
+- [ ] Establish the platform fee recipient's asset trustline before release testing; verify the 1% platform destination and the 0.3% protocol destination independently.
 - [ ] Record any difference between Testnet and intended Mainnet economics; do not claim Mainnet behaviour based solely on Testnet.
 
 **Acceptance:** Actual transaction evidence supports the displayed arithmetic and identifies every fee recipient, amount, asset, and payer. If any fee cannot be verified, UI copy remains explicitly provisional and the real-money gate remains closed.
@@ -325,6 +337,7 @@ Start with one agreement, one milestone, one funder/client, one freelancer/recei
 - [ ] Verify dispute/resolver capabilities, authority, and limitations.
 - [ ] Verify whether deadlines are metadata only or trigger any contract action.
 - [ ] Verify over-funding, under-funding, duplicate funding, and unexpected asset/amount cases.
+- [ ] Provision a fresh Testnet account with sufficient XLM and the required test-asset trustline; prove a newly onboarded wallet can reach the funding-signature step without hidden manual setup.
 - [ ] Verify provider/API outage, RPC outage, and chain confirmation delay behaviour.
 - [ ] Write down which recovery operations are available and who is authorised to perform them.
 
@@ -372,6 +385,7 @@ Start with one agreement, one milestone, one funder/client, one freelancer/recei
 - [ ] Bind each invitation to agreement ID, version/hash, intended email, role, inviter, expiry, and status.
 - [ ] Add create, open/preview, claim, revoke, resend, expire, and recovery operations.
 - [ ] Add email delivery abstraction and delivery/error records.
+- [ ] Select and configure the sending domain/provider before invitation implementation; document SPF, DKIM, DMARC, bounce handling, suppression and delivery-status callbacks. Do not treat provider acceptance as recipient delivery or agreement acceptance.
 - [ ] Ensure claim requires Privy authentication and verified matching email.
 - [ ] Ensure invitation tokens are single-use and safe under concurrent claim attempts.
 - [ ] Ensure resending invalidates the previous token and does not duplicate participant acceptance.
@@ -386,6 +400,7 @@ Start with one agreement, one milestone, one funder/client, one freelancer/recei
 - [ ] Introduce immutable agreement version records with canonical terms and content hash.
 - [ ] Introduce separate acceptance records for each participant and version.
 - [ ] Record account identity, accepted version/hash, timestamp, role, and relevant request/audit metadata.
+- [ ] At funding, anchor the accepted version/hash in a supported transaction memo or escrow metadata field and reconcile it against the database record. If the provider cannot support this, record the limitation and narrow any immutability claims accordingly.
 - [ ] Ensure both parties accept the same version/hash before the agreement can become ready for funding.
 - [ ] Ensure changing terms before funding creates a new version and resets acceptance for that version.
 - [ ] Ensure no funded agreement terms can be edited through API, UI, or direct service calls.
@@ -508,6 +523,9 @@ This is mandatory, not a later polish task.
 - [ ] Define when a dispute may be opened and by whom.
 - [ ] Define evidence types, file limits, timestamps, and how both parties submit evidence.
 - [ ] Define response windows and what happens if one party does not respond.
+- [ ] Explicitly document the provider restriction that the dispute resolver cannot raise a dispute. Define the escalation path when neither participant can or will open one; if the verified contract has no recovery path, disclose that funds may remain locked rather than implying TrustFlow can intervene.
+- [ ] Define the post-funding dissatisfied-client path: either a documented off-platform revision window while the milestone remains pending, or opening a dispute. Obtain owner approval for response windows and any rights-affecting choice before implementation.
+- [ ] Explain that after approval the client has no separate release action in the selected model; if the freelancer does not claim/release, the agreement remains approved-awaiting-release unless a verified resolver path applies.
 - [ ] Define impartial review principles and conflict-of-interest handling.
 - [ ] Define possible outcomes: release to freelancer, refund to client, or partial allocation only if the contract/provider supports it.
 - [ ] Define how a decision is recorded and communicated.
@@ -554,6 +572,7 @@ This is mandatory, not a later polish task.
 
 ### 6.1 Independent end-to-end acceptance tests
 
+- [ ] Have a second actor (the product owner on a different device, using only the playbook and this test plan, without relying on implementation context) perform a cold acceptance run. Record this as the independent tester; the implementing agent cannot certify its own work as independent.
 - [ ] Create a fresh client account with Privy email OTP.
 - [ ] Create a fresh freelancer account with Privy Google sign-in, if the configured integration supports it.
 - [ ] Verify both authentication paths and account identity persistence.
@@ -601,7 +620,7 @@ This is mandatory, not a later polish task.
 - [ ] Confirm user-facing fee and early-access disclosures.
 - [ ] Confirm data backup/restore and migration rollback strategy.
 - [ ] Confirm support process for invitation, account recovery, wallet, and transaction issues.
-- [ ] Produce a concise evidence-based readiness report with pass/fail/deferred items.
+- [ ] Produce a concise evidence-based readiness report with pass/fail/deferred items, a named go/no-go owner, and a decision date.
 
 **Acceptance:** Product owner receives a clear go/no-go recommendation for a controlled Testnet pilot. Mainnet is not included in this approval.
 
@@ -631,6 +650,8 @@ These are intentionally not to be built during this plan unless the owner change
 Do not interrupt the sequence with a large approval questionnaire. Bring the owner only decisions that change user rights, funds, identity, risk, or scope.
 
 1. **Wallet-only recipient without a registered account:** At Phase 3.2, decide whether to block and request an email invitation or support a wallet-only pending participant flow. The UI must not imply that an unlinked wallet identifies a person.
+2. **Escrow deployer:** Before Phase 2 implementation, decide who signs/submits the deployment transaction. The two-party model excludes a TrustFlow platform signing key; inspect the returned XDR and transaction source before selecting the client or freelancer as deployer.
+3. **Platform fee destination:** Before Phase 2 release testing, confirm the platform fee recipient address and ensure its test-asset trustline exists. Do not put a production address or secret into documentation.
 2. **Invitation expiry duration:** At Phase 3.3, propose a sensible default based on security and user experience; ask the owner only if the choice materially affects the product.
 3. **Agreement fields and milestone scope:** At Phase 4.2, use only fields supported by the proven Trustless Work model; ask the owner before adding materially new contractual terms or milestone complexity.
 4. **Dispute response windows and partial outcomes:** At Phase 5.1, propose the process based on verified provider capabilities; obtain owner approval because this affects rights and funds.
@@ -654,6 +675,8 @@ These are inherited observations from the previous repository review and must be
 - Local JSON persistence and Worker D1 persistence have different operational characteristics. Do not run multiple local Node instances against the same JSON data directory.
 - D1 migrations and deployed bindings must be reconciled before any future infrastructure change. No infrastructure change is authorised by this plan.
 - Testnet fee behaviour may not match Mainnet. Record evidence and never infer Mainnet economics from a Testnet observation.
+- Boardy’s 7 December review agrees with the two-party release direction but identifies unverified deployment identity/deployer signature, fee-recipient trustline, dispute dead-end, post-funding rejection path, fresh-wallet Testnet funding prerequisites, email delivery infrastructure, and chain anchoring of the accepted agreement hash. These are verification requirements, not accepted product changes.
+- Boardy reports that the requested build log was sent by X DM. Receipt of the DM has not been independently checked in this repository audit.
 
 ---
 
