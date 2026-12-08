@@ -54,6 +54,11 @@ test("public landing copy keeps preview primary and unverified capabilities qual
     new URL("../src/components/AgreementDetailRoom.tsx", import.meta.url),
     "utf8"
   );
+  const workspace = readFileSync(
+    new URL("../src/components/ConversationalWorkspace.tsx", import.meta.url),
+    "utf8"
+  );
+  const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
   assert.match(landing, /See how it works/);
   assert.match(landing, /Sign in/);
@@ -63,6 +68,20 @@ test("public landing copy keeps preview primary and unverified capabilities qual
   assert.doesNotMatch(landing, /independent human resolver accepted by both parties/i);
   assert.doesNotMatch(agreementRoom, /1% \(paid by funder\)/);
   assert.match(agreementRoom, /Not live or Testnet-verified/);
+
+  // The workspace amount step must use the same deduction model: the agreed
+  // amount is funded, the 1% platform fee comes out of escrow on release, and
+  // the separate protocol fee is only described as applicable-if-proven.
+  assert.doesNotMatch(workspace, /1% platform fee applies to the client/i);
+  assert.doesNotMatch(workspace, /applies to the client or funder/i);
+  assert.match(workspace, /deducted from escrow on release/i);
+  assert.match(workspace, /not charged on top/i);
+  assert.match(workspace, /0\.3% Trustless Work protocol fee if applicable/i);
+  assert.match(workspace, /not live or Testnet-verified/i);
+
+  // Page metadata must not present terms or wallets as already verified.
+  assert.doesNotMatch(indexHtml, /preparing verified terms and wallets/i);
+  assert.doesNotMatch(indexHtml, /verified terms and wallets/i);
 });
 
 test("lifecycle preview has no API calls or automatic progression", () => {

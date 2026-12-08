@@ -58,7 +58,7 @@ Set in Cloudflare Workers Builds build environment before `npm run build`:
 - `NODE_ENV="production"`
 - `ALLOW_DEV_SANDBOX="false"`
 - `PRIVY_APP_ID`
-- `APP_ORIGIN` (e.g. `https://trustflow-testnet.workers.dev` or custom domain)
+- `APP_ORIGIN` (e.g. `https://<canonical-worker-origin>` or custom domain; confirm the authorised value in `wrangler.jsonc` / the Cloudflare dashboard — no origin is asserted in this document)
 - `TRUSTED_ORIGINS` (must include `APP_ORIGIN`)
 - `STELLAR_HORIZON_URL="https://horizon-testnet.stellar.org"`
 - `GEMINI_MODEL="gemini-3.8-flash"`
@@ -90,7 +90,7 @@ Set via Cloudflare Dashboard or `npx wrangler secret put <NAME>`:
 
 ## 5. Verification & Rollback
 
-1. Open `https://trustflow-testnet.workers.dev` and confirm `GET /api/auth/capabilities` returns `{ "privyConfigured": true, "devSandboxEnabled": false }`.
+1. Open the canonical Worker origin configured for the authorised deployment (confirm in `wrangler.jsonc` / the Cloudflare dashboard; no origin URL is asserted in this document) and confirm `GET /api/auth/capabilities` returns `{ "privyConfigured": true, "devSandboxEnabled": false }`.
 2. Confirm `POST /api/auth/sandbox` returns HTTP `403` (`SANDBOX_DISABLED`).
 3. Sign in with Privy Email OTP or Google OAuth, verify embedded Stellar wallet provisioning persists across refreshes, test SEP-53 external wallet link/unlink, and test agreement creation & counterparty acceptance.
-4. Existing Vercel deployment (`https://trust-flow-rho.vercel.app/`) remains untouched as fallback/reference during rollout.
+4. No Vercel configuration exists in this repository. Any historically linked Vercel project is a guardrail only (see `docs/DEVELOPER_PLAYBOOK.md` §11) and is not a deployment fallback for the Cloudflare Worker.

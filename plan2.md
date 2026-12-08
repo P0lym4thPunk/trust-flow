@@ -235,13 +235,13 @@ This phase may proceed before the hardcoded escrow proof because it does not imp
 
 ### 1.1 Audit public claims and landing-page content
 
-- [ ] Review every public claim about escrow, custody, protection, fees, wallets, authentication, disputes, and availability.
-- [ ] Remove or qualify claims that are not yet verified.
-- [ ] Correct fee language: the agreed job amount is the funding amount; platform/protocol fees are deducted from escrow on release under the intended model.
-- [ ] Show a grounded fee example, including agreed amount, 1% platform fee, 0.3% protocol fee only with a clear applicability caveat until verified, and estimated freelancer net.
-- [ ] Do not say that Google sign-in, wallet options, dispute handling, or funding/release are live until each is verified.
-- [ ] Make early-access/Testnet limitations visible before a user relies on the product.
-- [ ] Make the primary call to action appropriate to what actually works today. Keep sign-in secondary if the financial workflow is not live.
+- [x] Review every public claim about escrow, custody, protection, fees, wallets, authentication, disputes, and availability.
+- [x] Remove or qualify claims that are not yet verified.
+- [x] Correct fee language: the agreed job amount is the funding amount; platform/protocol fees are deducted from escrow on release under the intended model.
+- [x] Show a grounded fee example, including agreed amount, 1% platform fee, 0.3% protocol fee only with a clear applicability caveat until verified, and estimated freelancer net.
+- [x] Do not say that Google sign-in, wallet options, dispute handling, or funding/release are live until each is verified.
+- [x] Make early-access/Testnet limitations visible before a user relies on the product.
+- [x] Make the primary call to action appropriate to what actually works today. Keep sign-in secondary if the financial workflow is not live.
 - [ ] Replace placeholder preview copy with a realistic service agreement example.
 - [ ] Review mobile layout, reduced-motion behaviour, hero auto-advance controls, and small-screen lifecycle labels.
 
@@ -251,11 +251,11 @@ This phase may proceed before the hardcoded escrow proof because it does not imp
 
 The preview is a guided explanation, not a fake application session.
 
-- [ ] Decide the simplest entry point: a public “See how it works” preview that does not require sign-in.
-- [ ] Use a swipeable card-stack interaction to review the next step/scenario. Provide visible next/previous controls as an accessible alternative to swipe.
+- [x] Decide the simplest entry point: a public “See how it works” preview that does not require sign-in.
+- [x] Use a swipeable card-stack interaction to review the next step/scenario. Provide visible next/previous controls as an accessible alternative to swipe.
 - [ ] Use synthetic names, amounts, agreements, and transaction references. Never create fake real users, fake wallet balances, or fake transaction confirmations.
-- [ ] Label the preview as illustrative and read-only. It must not call funding, approval, release, or dispute APIs.
-- [ ] Show the normal successful lifecycle: draft → invitation → both parties accept same version → awaiting funding → funded → work submitted → client approval → freelancer release → released.
+- [x] Label the preview as illustrative and read-only. It must not call funding, approval, release, or dispute APIs.
+- [x] Show the normal successful lifecycle: draft → invitation → both parties accept same version → awaiting funding → funded → work submitted → client approval → freelancer release → released.
 - [ ] Show failure and recovery scenarios alongside success, not hidden behind a generic disclaimer:
   - invitation email not delivered;
   - invitation expired, revoked, resent, or claimed by the wrong account;
@@ -274,17 +274,19 @@ The preview is a guided explanation, not a fake application session.
   - transaction verification or backend reconciliation fails;
   - dispute is opened and reviewed by the founder;
   - cancellation/refund is pending, fails, or completes.
-- [ ] For each scenario, explain what the user sees, what has actually happened to the agreement/funds, who must act next, and whether retry/support/review is available.
-- [ ] Label every preview scenario as `documented`, `inferred`, or `unproven`; never present provider documentation or a simulated state as a measured Testnet result. Phase 2 evidence may correct Phase 1 copy through a tracked task.
-- [ ] Clearly distinguish a UI action, a wallet signature, transaction submission, chain confirmation, and final verified state.
-- [ ] Explain that a deadline passing does not automatically mean funds move or refund; do not promise automatic timeout behaviour unless implemented and verified.
-- [ ] Add an explicit “not available yet” state for any real financial action not yet implemented.
+- [x] For each scenario, explain what the user sees, what has actually happened to the agreement/funds, who must act next, and whether retry/support/review is available.
+- [x] Label every preview scenario as `documented`, `inferred`, or `unproven`; never present provider documentation or a simulated state as a measured Testnet result. Phase 2 evidence may correct Phase 1 copy through a tracked task.
+- [x] Clearly distinguish a UI action, a wallet signature, transaction submission, chain confirmation, and final verified state.
+- [x] Explain that a deadline passing does not automatically mean funds move or refund; do not promise automatic timeout behaviour unless implemented and verified.
+- [x] Add an explicit “not available yet” state for any real financial action not yet implemented.
 
 **Acceptance:** A new user can understand both the happy path and important failure paths without mistaking the preview for a live transaction.
 
 ### 1.3 Waitlist decision and implementation readiness
 
-- [x] Confirm public waitlist remains in the previously approved Stage 1 early-access funnel. Keep it separate from Privy account creation and agreement invitations.
+**Status: DEFERRED** — by explicit product-owner decision. The waitlist is outside the current MVP. It is not an unresolved decision and not a Phase 1 exit blocker. No waitlist form, API route, or migration is in scope for the MVP; the implementation-readiness items below are deferred with it, not pending decisions.
+
+- [x] Record the product-owner deferral above (superseding the earlier Stage 1 early-access funnel confirmation).
 - [ ] If approved, keep waitlist signup separate from Privy account creation and agreement invitations.
 - [ ] Define minimum fields, consent, data retention, abuse/rate limiting, deduplication, and confirmation behaviour before implementation.
 - [ ] Persist waitlist entries server-side; do not ship a form that only looks functional.
@@ -293,6 +295,8 @@ The preview is a guided explanation, not a fake application session.
 **Acceptance:** Either a real, tested waitlist exists with clear privacy/consent behaviour, or it is explicitly deferred. No nonfunctional waitlist form is published.
 
 **Phase 1 exit gate:** Public language is accurate; preview is read-only and clearly labelled; success and failure lifecycles are represented; no fake financial capability is exposed.
+
+**TASK A1 status note — 8 December 2026:** Ticked §1.1/§1.2 items are supported by source in `src/components/LandingPage.tsx`, `src/components/LifecyclePreview.tsx`, `src/components/AgreementDetailRoom.tsx`, `src/components/ConversationalWorkspace.tsx`, and `index.html`, guarded by `tests/landing-page-preview.test.ts`. Left unticked deliberately: the realistic worked‑example agreement (§1.1, §1.2 synthetic‑data item), mobile/small‑screen review (§1.1 — reduced‑motion handling and removal of hero auto‑advance are implemented in code, but no 320px, device, or screen‑reader evidence has been recorded), and granular §1.2 failure sub‑cases that are currently combined into single cards (funding preparation failure vs signature rejection vs delayed confirmation vs transaction not found; invitation expiry/revocation/resend/wrong‑account). §1.3 is **DEFERRED** by explicit product-owner decision — outside the current MVP, not an unresolved decision or a Phase 1 exit blocker, and no waitlist form is published. **Phase 1 exit gate: not yet passed.** Deployment note: no `vercel.json` exists in this repository and `wrangler.jsonc` is the current Cloudflare configuration source; the canonical Worker origin is deliberately not asserted here (committed and local values differ, and Cloudflare control‑plane confirmation is deferred).
 
 ---
 

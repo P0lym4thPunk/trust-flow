@@ -930,7 +930,7 @@ export const ConversationalWorkspace: React.FC<ConversationalWorkspaceProps> = (
                     How much is the payment?
                   </h2>
                   <p className="text-xs sm:text-sm text-[var(--tf-muted)] mt-1">
-                    Set the agreed amount and delivery timeframe. Note: a 1% platform fee applies to the client or funder.
+                    Set the agreed amount and delivery timeframe. The agreed amount is the funding amount: under the intended model, the 1% TrustFlow platform fee is deducted from escrow on release (not charged on top to the client), separate from the 0.3% Trustless Work protocol fee if applicable. This fee model is intended only and is not live or Testnet-verified.
                   </p>
                 </div>
 
