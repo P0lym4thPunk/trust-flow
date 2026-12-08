@@ -2,6 +2,11 @@
 
 **Status:** Preparation plan only. No production implementation, no production wallet
 access, no secrets in source or reports, no deployment or Cloudflare changes.
+**OD-01 alignment (8 December 2026):** the owner-approved lifecycle is: both accept the
+same immutable version → **client** funds → **freelancer** submits → **client**
+separately signs approval → **freelancer** separately signs release/claim. This PoC must
+prove the Trustless Work role/wallet mapping and the release-retry behaviour; the product
+decision itself is not protocol evidence.
 **Parent document:** `docs/phases/PHASE-3-TRUSTLESS-WORK-V1-INTEGRATION-ASSESSMENT.md`
 (its findings, evidence labels and role/fee proposals are preserved unchanged; this plan
 only converts its §10 experiments into an executable, ordered checklist).
@@ -115,12 +120,14 @@ unrecorded claim is not evidence.
   `{contractId, milestoneIndex, newStatus:"Completed", newEvidence:<poc-evidence-ref>,
   serviceProvider:freelancer}` signed by freelancer ◆; then
   `POST /escrow/single-release/approve-milestone {contractId, milestoneIndex,
-  approver:payer}` signed by payer ◆. If an index is rejected, try the other basis and
-  record both attempts.
+  approver:<client approver wallet>}` signed by the client ◆. If an index is rejected,
+  try the other basis and record both attempts.
 - **Expected:** milestone `status`/`evidence` updated; `approved` flag true after approve.
+  Record that approval is a **distinct signed transaction from funding** and moves no
+  funds; the approval signature must not be reusable as a release.
 - **Verification:** Horizon success per tx + indexer/Horizon read-back of milestone fields.
 - **Evidence:** index basis verdict, both tx hashes, read-backs, any error strings.
-- **Human signature:** **yes** — freelancer (status), payer (approve).
+- **Human signature:** **yes** — freelancer (status), client/approver (approve).
 
 ### E4 — Funding precision and balance read-back · **[TX] + [HUMAN SIGN]**
 
@@ -146,7 +153,11 @@ unrecorded claim is not evidence.
   recorded immediately before release.
 - **Operation:** `POST /escrow/single-release/release-funds {contractId,
   releaseSigner:freelancer}`; freelancer signs ◆ **in a separate session** from the
-  payer's approval; submit; read all balances after.
+  client's approval; submit; read all balances after.
+- **Added OD-01 retry check:** after approval, perform one release attempt that is
+  expected to fail (wrong signer or deliberately invalid state; coordinate with E6 so the
+  attempt is done once and recorded here too), read back that the approval flag persists
+  and no balance moved, then release successfully. Evidence must show exactly one payout.
 - **Expected (intended model):** freelancer `A × (1 − 1% − 0.3%)`, platform `A × 1%`,
   protocol `A × 0.3%` **if charged on Testnet**, escrow balance → 0, `released=true`.
   Any deviation (insufficient-funds error, different split) is recorded as the answer.
@@ -167,7 +178,9 @@ unrecorded claim is not evidence.
   payer wallet instead of freelancer; (iii) approve twice with payer wallet.
   Each attempt: build via API, sign with the *wrong/premature* authority, submit.
 - **Expected:** API simulation error or on-chain failure per attempt; no funds move;
-  escrow state unchanged except the one legitimate approval in (iii).
+  escrow state unchanged except the one legitimate approval in (iii). After approval,
+  confirm that a rejected release does not clear the approval flag, and that approval
+  alone never sets `released`.
 - **Verification:** Horizon/API error strings recorded verbatim; balances unchanged
   (except network fees); flags read back.
 - **Evidence:** per-attempt error catalogue for implementation-phase UI mapping.
@@ -323,7 +336,8 @@ Implementation (adapter, routes, migration, signing UI) starts only when every
 - [ ] E6 ● Premature/wrong-signer/double actions rejected with recorded errors.
 - [ ] E7 ● Dispute → release-blocked → resolver split **and** full-refund distributions proven; sum rule + refund fee leakage measured (F6).
 - [ ] E8 ● Recovery procedures proven: no blind deploy rebuild; direct-submit + `update-from-txhash`; identical-XDR resubmit dedupe.
-- [ ] §3 ● Role mapping (assessment §3) signed off by product owner, incl. deploy-signer identity and payer==approver constraint.
+- [ ] OD-01 ● Five actions proven distinct: acceptance (no tx), client funding, freelancer submission, client approval (separate tx, no funds), freelancer release (separate tx, one payout). Approval survives a failed release and retry cannot pay twice.
+- [ ] §3 ● Role mapping (assessment §3) signed off by product owner, incl. deploy-signer identity and approver-wallet mapping (the approver is the client per OD-01; whether that wallet equals the funder remains to be proven).
 - [ ] §5 ● Fee formula as *measured* (not as intended) signed off; UI copy locked to it.
 
 **Should (before implementation, else explicitly accepted as risk):**
@@ -360,9 +374,9 @@ or to an owner decision. Until then they remain assumptions in the assessment.
     restriction?) — E0/E2 experience.
 11. **Indexer lag, `validateOnChain` cost/latency, and uptime** of the testnet API — E4/E9 observations.
 12. **XLM as escrow asset** in V1 — currently assumed unsupported/out-of-scope.
-13. **Owner decisions:** deploy-signer identity (assessment proposes payer);
-    payer==approver constraint; dispute-resolver appointment/process; platform-address
-    wallet custody arrangement. (Assessment §3, §5.)
+13. **Owner decisions:** deploy-signer identity (assessment proposes payer); approver
+    wallet mapping (approver identity is decided by OD-01: the client); dispute-resolver
+    appointment/process; platform-address wallet custody arrangement. (Assessment §3, §5.)
 
 ---
 

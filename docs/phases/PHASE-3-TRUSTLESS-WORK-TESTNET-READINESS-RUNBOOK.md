@@ -3,6 +3,11 @@
 **Status:** Research and readiness runbook only. No escrow implementation, no Testnet
 transactions executed, nothing signed. Every experiment below is **planned, not
 completed** — no PoC evidence exists yet, and nothing in this document claims otherwise.
+**OD-01 alignment (8 December 2026):** the owner-approved lifecycle is: both accept the
+same immutable version → **client** funds → **freelancer** submits → **client** separately
+signs approval → **freelancer** separately signs release/claim. OD-01 fixes the product
+actors, not the Trustless Work role/wallet mapping or deployer identity, which remain
+experiments and owner sign-offs.
 **Starting point:** branch `workspace` at `d9c6cdc0e0744a4e8596ba04ddf0597331bc793c`
 ("chore: standardize Bun dependency management"), verified identical to
 `origin/workspace` before writing.
@@ -94,10 +99,15 @@ V1 roles **[DOCUMENTED]**: `approver`, `serviceProvider`, `platformAddress`,
 
 | Actor | TW role(s) | Signs | Receives |
 |---|---|---|---|
-| Payer/client | `approver` + deploy/fund `signer` **[ASSUMPTION: deployer = payer]** | deploy, fund, approve, dispute-open | refund leg only via dispute resolution |
+| Client (payer/funder) | `approver` + fund `signer`; deploy `signer` **[ASSUMPTION: deployer = payer]** | deploy?, fund, approve, dispute-open | refund leg only via dispute resolution |
 | Freelancer | `serviceProvider` + `receiver` + `releaseSigner` | fulfilment marker, release/claim, dispute-open | net release amount |
 | Platform (TrustFlow ops) | `platformAddress` | `update-escrow` (pre-funding), `extend-ttl` | 1% platform fee |
 | Human resolver | `disputeResolver` | resolve-dispute only; **cannot** open a dispute | nothing |
+
+**OD-01 role note [CONFIRMED as product decision]:** the client is the V1 approver and
+the client funds the escrow; the freelancer is the recipient and performs release/claim.
+Whether the `approver` and `signer` roles must be the same wallet, and who deploys, are
+still **[UNKNOWN]** until E2/E3 evidence and owner sign-off.
 
 Freeze rules **[PROPOSED per reconciliation R‑02/R‑08/R‑23]**: role addresses are
 resolved from verified associations at deploy-build and frozen into the version
@@ -174,7 +184,7 @@ reconciliation (R‑11, R‑30, §4) and are adopted here as first-class experim
 - **Prerequisites:** E2 escrow. *Missing precondition to resolve first:* whether
   status/approve require prior funding — record the attempt order actually used.
 - **Operation:** `change-milestone-status` (freelancer) then `approve-milestone`
-  (payer), trying the documented index basis; wrong-role attempt included once.
+  (client/approver), trying the documented index basis; wrong-role attempt included once.
 - **Expected:** `status`/`evidence`/`approved` read back correctly.
 - **Failure interpretation:** index rejected → other basis is the answer; record both.
 - **Evidence:** basis verdict, tx hashes, read-backs, error strings.
@@ -283,7 +293,7 @@ reconciliation (R‑11, R‑30, §4) and are adopted here as first-class experim
 - **Decision unlocked:** revise-after-deploy rule (reconciliation R‑10: prohibit /
   update-flow / abandon-and-redeploy); platform-key custody requirement (online vs offline).
 
-### E13 — Approval-gate ordering (NEW; reconciliation R‑30) · **[TX] + [HUMAN SIGN: payer]**
+### E13 — Approval-gate ordering (NEW; reconciliation R‑30) · **[TX] + [HUMAN SIGN: client/approver]**
 
 - **Objective:** attempt `approve-milestone` *before* any `change-milestone-status`;
   learn whether on-chain fulfilment is a contract precondition or only intended sequencing.
@@ -346,8 +356,9 @@ string-equality read-back before any state transition.
    `PUT /indexer/update-from-txhash` once Horizon confirms (E8ii). Lagging read-back
    is "confirming", never failure, never success.
 6. **Retry safety:** building is repeatable for non-deploy actions; failed txs are
-   terminal per intent (fix cause → new intent); completed steps are never repeated
-   (approved-but-release-failed retries release only — the core product rule).
+   terminal per intent (fix cause → new intent); completed steps are never repeated.
+   From `APPROVED_AWAITING_FREELANCER_RELEASE`, a failed release retries release only
+   and must never repeat approval or create a second payout (OD-01 core product rule).
 7. **TTL:** `POST /escrow/single-release/extend-ttl` (platform-signed, per live spec)
    extends Soroban storage liveness only. **Expiry never refunds**; long-lived escrows
    need a TTL-extension operational rule (owner/ops decision: who monitors, cadence).
@@ -389,6 +400,7 @@ own `platformAddress` actions, which this runbook keeps offline/manual pending E
 | Signing | E1a + E1b decision | external proven; Privy proven or ruled out with fallback (§6) |
 | Target/deploy | E0, E2 | host/key/roles pinned; deploy + `contractId` recovery reliable; `platformFee` unit proven (F1) |
 | Lifecycle | E3, E13, E11 | index basis; fulfilment-gate semantics; post-approval dispute blocks release |
+| OD-01 signing separation | E3, E5, E6, E8 | client approval is a separate transaction from funding and moves no funds; freelancer release is separate; a failed release preserves approval and retry produces exactly one payout |
 | Money | E4, E5, E7 | amount domain + precision; release split measured (F2–F5, F7); dispute sum rule + refund leakage (F6) |
 | Safety | E6, E8, E12 | negative gates catalogued; recovery procedures proven; mutation boundaries known |
 | Anchoring | E10 | anchor proven **or** limitation recorded + owner accepts DB-only wording |
@@ -407,8 +419,10 @@ ambiguous deploy; testnet behaviour contradicting mainnet docs in a non-transfer
 
 ## 8. Owner approval checklist (decisions, not experiments)
 
-1. **Role mapping:** deployer = payer? approver constrained to payer in V1?
-   freelancer holds serviceProvider+receiver+releaseSigner? (Assessment §3 proposal.)
+1. **Role mapping:** deployer = payer? (still open). Approver identity is decided by
+   OD-01 (the client); whether the approver wallet must equal the funder wallet is an
+   E2/E3 question. Freelancer holds serviceProvider+receiver+releaseSigner?
+   (Assessment §3 proposal.)
 2. **Receiver designation freeze:** recipient designates payout wallet at claim/binding,
    frozen in snapshot before acceptance, unlink blocked thereafter? (R‑02.)
 3. **Revise-after-deploy:** prohibit once deploy intent exists (recommended),
@@ -422,7 +436,8 @@ ambiguous deploy; testnet behaviour contradicting mainnet docs in a non-transfer
 7. **Evidence disclosure:** hash/URL on-chain via `newEvidence` — hash-only or explicit
    user warning? (R‑29.) **Hash-anchoring acceptance** if E10 is negative (item §3-E10).
 8. **Fee snapshot:** freeze `feeModel` into the accepted snapshot (R‑09) — yes/no.
-   **Status taxonomy:** add `APPROVED_AWAITING_RELEASE`; resolver-split terminal state (R‑28).
+   **Status taxonomy:** `APPROVED_AWAITING_FREELANCER_RELEASE` is approved by OD-01
+   (alias `APPROVED_AWAITING_RELEASE`); resolver-split terminal state (R‑28) remains open.
 
 Technical questions are *not* on this list — they belong to §3 experiments. Anything
 here that blocks an experiment (resolver appointment for E7, deployer identity for E2
@@ -454,9 +469,11 @@ hashes, full wallet-export material. Public `G…`/`C…` addresses and tx hashe
 **Prerequisites the next coding agent must verify before writing escrow code:**
 §7 must-gates evidenced; P2 T3/T4 landed (participant binding, acceptance records,
 versioned hash — deploy gating and two-factor authorization per reconciliation
-R‑07/R‑14); migration numbering sequenced globally (assessment §8 `0003` collides
-with P2 T0 `0003` — R‑35); file-store parity decided (R‑36); TW config via
-`runtime.config.ts`/Worker secrets with key-role check (E0), never `VITE_*`.
+R‑07/R‑14); OD-01 lifecycle persistence (`APPROVED_AWAITING_FREELANCER_RELEASE`) and
+idempotent release retry designed against the operation ledger; migration numbering
+sequenced globally (assessment §8 `0003` collides with P2 T0 `0003` — R‑35); file-store
+parity decided (R‑36); TW config via `runtime.config.ts`/Worker secrets with key-role
+check (E0), never `VITE_*`.
 
 **Stop conditions — halt implementation and escalate if:**
 any §7 no-go trigger fires; E1b fallback routing cannot cover a required role;

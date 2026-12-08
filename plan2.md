@@ -50,7 +50,7 @@ A phase is not complete until every in-scope task is VERIFIED or explicitly DEFE
 
 ## 2. Confirmed V1 product decisions
 
-These are decisions, not open questions.
+These are decisions, not open questions. The lifecycle/signing model is recorded as **OD-01** in [`docs/OWNER-DECISION-REGISTER.md`](docs/OWNER-DECISION-REGISTER.md): both parties accept the same immutable version → client funds → freelancer submits → client separately signs approval → freelancer separately signs release/claim.
 
 ### Product and participants
 
@@ -73,7 +73,7 @@ These are decisions, not open questions.
 - A recipient who is already registered should be able to open the invitation and see the agreement in their account.
 - A recipient who is not registered should be able to complete Privy authentication, verify/claim the invitation, and then see the same agreement draft.
 - Terms may be revised before funding. A revision creates a new version and invalidates prior acceptances for the changed version; both parties must accept the new version.
-- A funded agreement is immutable. Changes after funding require cancellation and refund of the original agreement, followed by creation and acceptance of a new agreement.
+- A funded agreement is immutable. Changes after funding require the documented dispute/resolution process for the original agreement (no cancel endpoint or timeout refund is verified in Trustless Work V1; any refund outcome remains subject to Testnet proof) followed by creation and acceptance of a new agreement if needed. Do not promise cancellation or refund until proven.
 - No chat or username is needed to complete the invitation and agreement workflow.
 
 ### Funds, fees, and release
@@ -81,7 +81,7 @@ These are decisions, not open questions.
 - Trustless Work V1 on Stellar Testnet is the selected escrow authority for V1. It is the sole source of truth for escrow/fund state after integration. Do not introduce a second custom escrow authority.
 - The custom Soroban contract prototype is deferred and must not be treated as the V1 escrow implementation.
 - Release model: **client approval followed by freelancer-authorised release**. The client performs the approval signature; the freelancer later performs the release/claim signature to receive the funds to the designated wallet. No TrustFlow platform signing key is introduced for this flow.
-- The application must represent the intermediate state where client approval succeeded but freelancer release has not yet completed. The freelancer must be able to retry the release action safely.
+- The application must represent the intermediate state where client approval succeeded but freelancer release has not yet completed (`APPROVED_AWAITING_FREELANCER_RELEASE`; earlier documents call it `APPROVED_AWAITING_RELEASE`). The freelancer must be able to retry the release action safely, without repeating approval or creating a second payout.
 - Fee model: agreed job value equals the client's escrow funding amount; do not gross up the amount. TrustFlow platform fee is 1%; Trustless Work protocol fee is 0.3% if actually applicable. Both are deducted from escrow on release under the agreed model. Example: $500 funded; $5 platform fee; $1.50 protocol fee; $493.50 freelancer net. Stellar network fees in XLM are separate and paid by the transaction signer unless a sponsored-fee arrangement is proven.
 - Never present the protocol fee or its deduction as verified until the deployed Testnet contract/API behaviour and transaction distribution have been inspected.
 - No real-money launch until the release, fee, dispute, and recovery behaviours are verified and documented.
@@ -193,7 +193,7 @@ Required behaviours to design and test:
 - Current storage has one mutable terms/hash/version record with acceptance booleans and activity; immutable agreement-version snapshots and separate party acceptance records are absent.
 - Current pre-funding term mutation rejects updated terms after either party accepted, whereas the owner decision requires new pre-funding versions and renewed acceptance.
 - Current post-funding request-changes action sends submitted work back to FUNDED without editing terms. This rework path remains an owner decision and must not be assumed in the new V1 flow.
-- Current APPROVED is only an off-chain status. Freelancer release/claim, APPROVED_AWAITING_RELEASE, and chain reconciliation are absent.
+- Current APPROVED is only an off-chain status. Freelancer release/claim, APPROVED_AWAITING_FREELANCER_RELEASE (earlier named APPROVED_AWAITING_RELEASE), and chain reconciliation are absent.
 - DISPUTED exists in the type union but has no current service transition or evidence workflow. Cancellation request is not dispute adjudication.
 - No email invitation route/delivery system exists; the current counterparty field expects a Stellar address.
 
@@ -432,7 +432,7 @@ Start with one agreement, one milestone, one funder/client, one freelancer/recei
 - [ ] Ensure both parties accept the same version/hash before the agreement can become ready for funding.
 - [ ] Ensure changing terms before funding creates a new version and resets acceptance for that version.
 - [ ] Ensure no funded agreement terms can be edited through API, UI, or direct service calls.
-- [ ] Implement the funded-change path as cancellation/refund of the old agreement followed by a new agreement.
+- [ ] Implement the funded-change path as dispute + resolver distribution (no verified cancel endpoint or timeout refund; cancellation/refund only if Testnet E7 proves it) followed by a new agreement when needed.
 - [ ] Preserve historical versions and acceptance records; never overwrite them.
 - [ ] Ensure creator acceptance is explicit and recorded, not an implicit flag with no evidence.
 - [ ] Add migration and backward-compatibility strategy for existing agreement records.

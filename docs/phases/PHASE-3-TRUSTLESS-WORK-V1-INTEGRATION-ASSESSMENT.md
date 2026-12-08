@@ -2,6 +2,12 @@
 
 **Status:** Assessment only. No production integration implemented. No source, secret,
 Cloudflare, or deployment changes made.
+**OD-01 alignment (8 December 2026):** the owner approved the V1 lifecycle in
+`docs/OWNER-DECISION-REGISTER.md` OD-01: both parties accept the same immutable version →
+**client** funds → **freelancer** submits → **client** separately signs approval →
+**freelancer** separately signs release/claim. This assessment’s role mapping remains an
+**[ASSUMPTION]** until the Testnet PoC proves it; OD-01 does not convert any protocol
+assumption into a verified capability.
 **Baseline inspected:** branch `workspace`, commit `70cd82d` (working tree had
 pre-existing unrelated modifications at inspection time; none were touched).
 **External evidence gathered:** 2026-12-08, from Trustless Work primary documentation,
@@ -147,10 +153,12 @@ this) — the plan therefore obtains `contractId` from the send response, or rec
 One TrustFlow agreement → one V1 single-release escrow → one milestone (index TBD, §2.5)
 → one release. Steps marked ◆ require a wallet signature by the named role (§3).
 
-**Prerequisites (no tx):** agreement `READY_FOR_FUNDING` (both parties accepted current
-canonical hash — existing TrustFlow gate); all role addresses resolved from verified
-TrustFlow wallets (§3); payer holds ≥ amount USDC + XLM; freelancer/platform/dispute
-wallets hold USDC trustlines; backend checks recorded before building any XDR.
+**Prerequisites (no tx):** agreement `READY_FOR_FUNDING` backed by **P2 acceptance
+records on the current immutable version** (both party user ids accepted the same version
+id/hash; the legacy boolean + implicit-creator gate is not sufficient); the **client** is
+the funder in the V1 journey (OD-01); all role addresses resolved from verified TrustFlow
+wallets (§3); the client holds ≥ amount USDC + XLM; freelancer/platform/dispute wallets
+hold USDC trustlines; backend checks recorded before building any XDR.
 
 1. **Prepare/build deploy (backend, no signature yet).**
    Backend calls `POST /deployer/single-release` with `signer = payer`,
@@ -178,16 +186,20 @@ wallets hold USDC trustlines; backend checks recorded before building any XDR.
    submit; verify Horizon success; indexer flag/status read-back. On-chain status is
    communication only — it neither approves nor pays. **[DOCUMENTED]**
 5. **Approve (client signs ◆).** Backend builds `approve-milestone {contractId,
-   milestoneIndex, approver: payer}`; payer signs; submit; verify Horizon success and
-   `approved=true` read-back (validate-on-chain). Only then TrustFlow `APPROVED`.
-   Approval alone moves no funds. **[DOCUMENTED]**
+   milestoneIndex, approver: <client approver wallet>}`; the **client** signs; submit;
+   verify Horizon success and `approved=true` read-back (validate-on-chain). Only then
+   TrustFlow `APPROVED_AWAITING_FREELANCER_RELEASE`. Approval alone moves no funds, and
+   the client does not sign to receive funds. The exact wallet holding the `approver`
+   role is an E2/E3 question, not an OD-01 decision. **[DOCUMENTED]**
 6. **Release / claim (freelancer signs ◆).** Backend builds
    `release-funds {contractId, releaseSigner: freelancer}`; freelancer signs; submit;
    verify Horizon success, escrow balance → 0, receiver/platform/protocol balance
    deltas match §4 expectations, `released=true` read-back. Only then TrustFlow
    `RELEASED` + `completed_at`. This is a separate user action, screen and signature
    from step 5 — the freelancer may claim at any later time while approval stands and
-   no dispute is open. **[DOCUMENTED contract gate]**
+   no dispute is open. **[DOCUMENTED contract gate]** If release fails,
+   `APPROVED_AWAITING_FREELANCER_RELEASE` is preserved; retry only the release
+   operation with an idempotency key and verify that no duplicate payout occurred.
 7. **Dispute branch (any role except dispute resolver signs ◆; can occur any time
    before release/resolution, including after approval).** `dispute-escrow`; verify;
    TrustFlow `DISPUTED`. Release is contractually blocked while disputed. **[DOCUMENTED]**
@@ -258,12 +270,13 @@ Consequences and open decisions:
   wallets, different endpoints, different signatures (steps 5 vs 6). After approval the
   freelancer can self-claim; the contract rejects release before approval or while
   disputed. **[DOCUMENTED]**
-- `approver` need not equal `payer` in V1, but TrustFlow terms carry a separate
-  `approver` address. **[TESTED — `backend.types.ts:29`, agreement service approver
-  checks]** PoC/implementation must decide: constrain V1 agreements to
-  `approver == payerAccount` (simplest, matches "client approval"), or keep a distinct
-  approver wallet which must then also be a verified TrustFlow wallet. **[ASSUMPTION:
-  constrain to payer for V1; distinct approver = new product decision.]**
+- **OD-01 update (8 Dec 2026):** the **client is the V1 approver** and the client funds
+  the escrow, so approver identity is no longer a product question. The wallet-level
+  question remains: must the `approver` role use the same wallet as the funder, or may it
+  use another verified client wallet? TrustFlow terms carry a separate `approver`
+  address **[TESTED — `backend.types.ts:29`, agreement service approver checks]**.
+  **[ASSUMPTION for the PoC: constrain to the client’s funder wallet unless E2/E3 shows
+  the contract permits or requires otherwise; do not present this as proven.]**
 - Deploy signer = payer (first row) is **[ASSUMPTION]** chosen deliberately: the
   alternative (platform backend wallet signs deploys) would put a funded platform
   private key on a server. If a future flow needs platform-signed deploys, that is a
@@ -282,11 +295,11 @@ Signing matrix (who must sign what) **[DOCUMENTED]**:
 
 | Action | Required signature | TrustFlow precondition |
 | --- | --- | --- |
-| Deploy escrow | payer (`signer`) | `READY_FOR_FUNDING` terms |
-| Fund escrow | payer (`signer`/funder) | deployed, unverified-funding = false |
+| Deploy escrow | payer (`signer`) — deployer identity **ASSUMPTION** | `READY_FOR_FUNDING` terms |
+| Fund escrow | client (`signer`/funder) per OD-01 | deployed, unverified-funding = false |
 | Mark fulfilment on-chain | freelancer (`serviceProvider`) | TrustFlow fulfilment submitted |
-| Approve milestone | payer (`approver`) | freelancer fulfilment on-chain |
-| Release / claim | freelancer (`releaseSigner`) | approved on-chain, not disputed |
+| Approve milestone | client (`approver`) per OD-01 | freelancer fulfilment on-chain |
+| Release / claim | freelancer (`releaseSigner`) | approved on-chain, not disputed; retry-safe after failure |
 | Open dispute | payer or freelancer (any role except resolver) | funded, not released/resolved |
 | Resolve dispute | dispute resolver (human) | disputed on-chain |
 | Update escrow props | platform address | pre-funding, pre-approval, undisputed |
@@ -514,6 +527,7 @@ Invariant: a step is `CONFIRMED` only when (i) Horizon shows the tx
 | Tx submitted, Horizon `successful=false` | Horizon record | Terminal `FAILED` with contract error string (e.g. wrong-role, already-approved, in-dispute — all documented). Fix cause, new intent allowed |
 | Indexer lag / 404 / stale flags after success | Horizon success but TW read-back pending | Poll with backoff (§7.3); if direct-submitted, call `update-from-txhash`. Display *confirming* |
 | Double-click / double-submit (approve, release) | Existing version fence + unique `idempotency_key`; contract also rejects repeats **[DOCUMENTED errors]** | Second call returns existing operation; contract error, if reached, maps to `FAILED/ALREADY_DONE` → reconcile to `CONFIRMED` state |
+| Release fails after verified approval | Horizon `successful=false`, contract error, or no balance delta | **Preserve `APPROVED_AWAITING_FREELANCER_RELEASE`.** Create a new `RELEASE` intent only; never re-run approval. Reconcile before retry to prove no payout occurred; resubmitting the identical signed XDR is hash-safe (E8iii). |
 | Wrong wallet signs (not the role holder) | API build simulation error or on-chain failure | Blocks before submission where the API simulates **[DOCUMENTED error strings]**; message names the required role address (role addresses are public on-chain) |
 | Missing USDC trustline / insufficient USDC or XLM | Preflight (§7) or on-chain token error | Actionable user message; no TrustFlow state change; escrow (if deployed) remains unfunded and updatable/cancellable app-side |
 | Deploy built twice (retry storm) | — | **Highest-risk duplicate**: two contracts, one orphaned. Rule: one `DEPLOY` intent per agreement (unique key); before any rebuild, query indexer by `engagementId` + signer; recovery path in §1.3 |
@@ -555,11 +569,13 @@ with evidence, or explicitly waived in writing.
   test §2.5 float handling). *Pass:* Horizon success; TW balance read-back equals
   funded amount to 7 decimals; indexer visibility behaviour (lag, update-from-txhash
   necessity) recorded.
-- **E5 — Release & fees.** Approve (payer), release (freelancer as `releaseSigner`).
+- **E5 — Release & fees.** Approve (client), release (freelancer as `releaseSigner`).
   Measure balance deltas of receiver, platform, and (if identifiable) TW fee address;
   escrow → 0; `released=true`. *Pass:* §4.3(a) funding-sufficiency and §4.3(c)
   testnet protocol-fee/rounding answered with numbers matching §4.2 or a corrected
-  formula recorded.
+  formula recorded. **Added OD-01 check:** after verified approval, induce or observe a
+  failed release, confirm the approval flag persists, retry release, and confirm no
+  duplicate payout.
 - **E6 — Negative gates.** Attempt release before approval; release by non-signer;
   approve twice. *Pass:* each rejected with recorded error; TrustFlow-side mapping
   for each captured.

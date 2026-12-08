@@ -22,6 +22,8 @@ The confirmed V1 direction is Testnet-first and uses Trustless Work V1 as the so
 5. Freelancer sees the verified approval and separately signs the release/claim action.
 6. TrustFlow marks the payment released only after independently verifying the on-chain result.
 
+This lifecycle and signing model is owner-approved as **OD-01** in [`docs/OWNER-DECISION-REGISTER.md`](OWNER-DECISION-REGISTER.md). The client is the V1 approver and never signs to receive funds; the freelancer is the recipient and releaser. The Trustless Work role/wallet mapping remains unverified until the Testnet PoC proves it.
+
 The escrow integration is currently a boundary/stub, not a completed financial workflow. Do not describe funding, release, fee deductions, refunds, or dispute resolution as live until the corresponding Testnet behaviour has been proven.
 
 ### Confirmed product boundaries
@@ -32,7 +34,7 @@ The escrow integration is currently a boundary/stub, not a completed financial w
 - Recipient input is intended to accept either email or a Stellar address.
 - Embedded and externally linked Stellar wallets are associated identifiers/wallets for an internal account, not separate people.
 - Both parties accept the same agreement version/hash; immutable acceptance history is a V1 requirement.
-- Funded agreement terms cannot be edited. A change requires cancellation/refund and a new agreement.
+- Funded agreement terms cannot be edited. A change requires the documented dispute/resolution process (no cancel endpoint or timeout refund is verified) and, if needed, a new agreement.
 - No chat, usernames, public participant directory, or marketplace in V1.
 - Founder is the initial human dispute reviewer under a documented process. AI may summarise evidence but cannot decide or release funds.
 - Cloudflare control-plane work is deferred until the owner is at their PC.
@@ -125,7 +127,7 @@ The Worker and local Express runtimes share domain services but use different pe
 - The current record stores mutable current terms/hash/version, two acceptance booleans and an activity array. It does not preserve immutable version snapshots or separate per-party acceptance records.
 - The current pre-funding change service rejects an `updatedTerms` payload once either party has accepted (`TERMS_IMMUTABLE_AFTER_ACCEPTANCE`). The owner-approved V1 calls for a new pre-funding version and renewed acceptance; this needs a deliberate implementation change rather than inheriting the current guard.
 - After work submission, the current `request-changes` action lets the approver return the status from `FULFILMENT_SUBMITTED` to `FUNDED` and record a rejection reason, without changing terms. The owner has not yet approved this post-funding rework/rejection path; keep it out of the new V1 flow until decided.
-- `APPROVED` is currently an off-chain database lifecycle status. It is not proof of an on-chain client approval. The separate freelancer release/claim step, idempotent `APPROVED_AWAITING_RELEASE` recovery state and chain reconciliation are not implemented.
+- `APPROVED` is currently an off-chain database lifecycle status. It is not proof of an on-chain client approval. The separate freelancer release/claim step, idempotent `APPROVED_AWAITING_FREELANCER_RELEASE` recovery state (earlier named `APPROVED_AWAITING_RELEASE`) and chain reconciliation are not implemented.
 - `DISPUTED` exists in the TypeScript status union, but the current service has no dispute transition/evidence workflow. A cancellation request is not a dispute adjudication or a refund.
 - `READY_FOR_FUNDING` means both acceptance flags are true; it does not mean escrow has been funded. A UI statement that funds are held is not proof of an on-chain escrow in the current stubbed integration.
 
@@ -213,10 +215,13 @@ Never store private keys, seed phrases, raw OTPs, or provider secrets in the fro
 - Both parties accept the same immutable version/hash.
 - Acceptance evidence is stored separately and cannot be overwritten.
 - Pre-funding term changes create a new version and require both parties to accept that version.
-- After funding, terms cannot be edited through UI, API, service or repository. A change requires a supported cancellation/refund of the old escrow and a new agreement.
+- After funding, terms cannot be edited through UI, API, service or repository. A change requires a dispute + resolver distribution (no verified cancel endpoint or timeout refund) and a new agreement if needed.
 - An agreement that has been invited but not claimed must not appear as if it is already an accepted participant agreement.
 - Workflow state and chain financial state must be represented separately; the chain is authoritative for funding/release/refund after escrow integration.
 - A submitted transaction is not a confirmed transaction. Verify on-chain before showing final success.
+- Client approval and freelancer release are separate authorizations (OD-01). Approval never pays the freelancer and the client never signs to receive funds.
+- `APPROVED_AWAITING_FREELANCER_RELEASE` survives a failed release. Retry repeats only release, with idempotency, and must not repeat approval or pay twice.
+- Rejection, client silence and deadline expiry move no funds: no automatic release, refund or cancellation. Do not promise a timeout outcome.
 
 The current service permits some post-funding request-change behaviour for submitted fulfilment. This is not the agreed V1 funded-term edit model and must be reviewed before it is reused in the new flow.
 
